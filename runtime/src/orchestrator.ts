@@ -1,11 +1,11 @@
 import type {Task} from './contract.js';
 import {parseGoal} from './goal-contract.js';
 import {decide,type TrustedContext} from './aegis.js';
-import {readyBatch,type State} from './pm.js';
+import {compileSchedule,type State} from './pm.js';
 import {runCommand} from './nexus.js';
-import {SnapshotCache} from './chrono.js';
+import {SnapshotCache,ScopedSkillReader,type SkillLoader} from './chrono.js';
 type Skill=Readonly<{id:string;space:string;revision:number;status:string;evidenceState:string;markdown:string}>;
-export type Host=TrustedContext & Readonly<{permissionRevision:string;skills:readonly Skill[];capacity:number;aiBudget:number}>;
+export type Host=TrustedContext & Readonly<{permissionRevision:string;skills:readonly Skill[];capacity:number;aiBudget:number;readSkill?:SkillLoader;skillClock?:()=>number}>;
 type Receipt=Readonly<{id:string;state:State;output?:string;reason?:string}>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 function indexSkills(host:Host):Map<string,Skill>{
@@ -24,8 +24,10 @@ const verified=(t:Task,output:string,valid:boolean):Receipt=>valid?{id:t.id,stat
 // Offline only: mock budget is UTF-16 code units, not model tokens or money.
 export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly Task[])=>Promise<ReadonlySet<string>>){
   const g=parseGoal(input,host.space),skills=indexSkills(host),cache=new SnapshotCache();
+  const schedule=compileSchedule(g.tasks);
   const states=new Map<string,State>(),receipts=new Map<string,Receipt>(),batches:string[][]=[];
   const metrics={skillReads:0,aiUnits:0,externalCalls:0};
+  const reader=host.readSkill?new ScopedSkillReader({space:g.space,principal:host.principal,permissionRevision:host.permissionRevision},async (q,signal)=>{metrics.skillReads++;return host.readSkill!(q,signal);},host.skillClock):null;
   const budget=g.schemaVersion===2?Math.min(host.aiBudget,g.budget.maxAiUnits):host.aiBudget;
   const execute=async(t:Task):Promise<Receipt>=>{
     if(decide(t,host)!=='ALLOW')return blocked(t,'permission');
@@ -34,6 +36,10 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
       return r.status==='EXECUTED'?verified(t,r.output,r.output===t.input):blocked(t,r.reason);
     }
     if(t.command==='skill.read'){
+      if(reader){
+        const receipt=await reader.read(t);
+        return receipt?verified(t,receipt.markdown,true):blocked(t,'skill unavailable');
+      }
       const s=skills.get(JSON.stringify([g.space,t.input]));
       if(!s||s.status!=='REUSABLE'||s.evidenceState!=='SUPPORTED')return blocked(t,'skill unavailable');
       const value=await cache.read({space:g.space,principal:host.principal,revision:String(s.revision),resource:s.id,permissionRevision:host.permissionRevision},300000,async()=>{metrics.skillReads++;return s.markdown;});
@@ -48,7 +54,7 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
     return blocked(t,'unregistered command');
   };
   for(;;){
-    const batch=readyBatch(g.tasks,states,host.capacity);
+    const batch=schedule.ready(states,host.capacity);
     if(!batch.length)break;
     const allowed=batchGate?await batchGate(Object.freeze([...batch])):null;
     batches.push(batch.map(t=>t.id));

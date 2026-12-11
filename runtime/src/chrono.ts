@@ -22,3 +22,43 @@ export class SnapshotCache {
     this.entries.set(key,entry);return entry.promise;
   }
 }
+
+// Restricted read port: the trusted host binds parameters, enforces access, and maps storage fields.
+// Offline fixtures only. No privileged client, raw SQL interpolation, or production connection.
+import {plainDataRecord,type Task} from './contract.js';
+export type SkillQuery=Readonly<{space:string;principal:string;permissionRevision:string;id:string;revision:number}>;
+export type SkillLoader=(query:SkillQuery,signal:AbortSignal)=>Promise<unknown>;
+type SkillReceipt=Readonly<{markdown:string;sourceVersion:string;validFrom:number;validTo:number|null;expiresAt:number|null}>;
+const epoch=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+function validReceipt(r:SkillReceipt,now:number){return epoch(now)&&r.validFrom<=now&&(r.validTo===null||now<r.validTo)&&(r.expiresAt===null||now<r.expiresAt);}
+function toReceipt(raw:unknown,q:SkillQuery):SkillReceipt|null{
+  if(!plainDataRecord(raw)||raw.space!==q.space||raw.id!==q.id||raw.revision!==q.revision||raw.memorySlot!=='M4'||raw.recordKind!=='SKILL'||raw.status!=='REUSABLE'||raw.evidenceState!=='SUPPORTED')return null;
+  const {markdown,sourceVersion,validFrom,validTo,expiresAt}=raw;
+  if(typeof markdown!=='string'||!markdown.trim()||markdown.length>65536||typeof sourceVersion!=='string'||!sourceVersion.trim()||sourceVersion.length>256||!epoch(validFrom)||(validTo!==null&&(!epoch(validTo)||validTo<=validFrom))||(expiresAt!==null&&!epoch(expiresAt)))return null;
+  return Object.freeze({markdown,sourceVersion,validFrom,validTo,expiresAt});
+}
+async function boundedRead(load:SkillLoader,query:SkillQuery,timeoutMs:number):Promise<unknown>{
+  const controller=new AbortController();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{return await Promise.race([Promise.resolve().then(()=>load(query,controller.signal)),new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{reject(Error('skill read timeout'));controller.abort();},timeoutMs);})]);}
+  finally{if(timer!==undefined)clearTimeout(timer);}
+}
+export class ScopedSkillReader {
+  private readonly cache:SnapshotCache;
+  private readonly scope:Readonly<Pick<SkillQuery,'space'|'principal'|'permissionRevision'>>;
+  constructor(scope:Pick<SkillQuery,'space'|'principal'|'permissionRevision'>,private readonly load:SkillLoader,private readonly clock:()=>number=Date.now){this.scope=Object.freeze({...scope});this.cache=new SnapshotCache(clock);}
+  async read(task:Task):Promise<SkillReceipt|null>{
+    if(task.space!==this.scope.space||task.command!=='skill.read'||!Number.isSafeInteger(task.timeoutMs)||task.timeoutMs<1||task.timeoutMs>180000)return null;
+    const match=/^([A-Za-z0-9_.:-]{1,128})@([1-9][0-9]{0,9})$/.exec(task.input);
+    if(!match||Number(match[2])>2147483647)return null;
+    const query=Object.freeze({...this.scope,id:match[1]!,revision:Number(match[2])});
+    const value=await this.cache.read({...this.scope,resource:query.id+':'+task.timeoutMs,revision:String(query.revision)},300000,async()=>{
+      const receipt=toReceipt(await boundedRead(this.load,query,task.timeoutMs),query);
+      if(!receipt||!validReceipt(receipt,this.clock()))return null;
+      return JSON.stringify(receipt);
+    });
+    if(typeof value!=='string')return null;
+    const receipt=JSON.parse(value) as SkillReceipt;
+    return validReceipt(receipt,this.clock())?Object.freeze(receipt):null;
+  }
+}
