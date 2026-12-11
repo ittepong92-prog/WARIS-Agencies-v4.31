@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseTask} from '../dist/contract.js';
+import {runGoal} from '../dist/orchestrator.js';
+const task=()=>({id:'a',space:'test',intent:'build',revision:1,command:'echo',input:'hello',deps:[],priority:0,timeoutMs:500});
+const goal=tasks=>({goalId:'g1',sessionId:'s1',space:'test',tasks});
+const host={principal:'worker',space:'test',rules:[{principal:'worker',space:'test',command:'echo',effect:'ALLOW'}],permissionRevision:'p1',skills:[],capacity:3,aiBudget:0};
+test('rejects a sparse dependency array',()=>assert.throws(()=>parseTask({...task(),deps:Array(1)}),/invalid dependencies/));
+test('rejects a sparse goal task array',async()=>assert.rejects(runGoal(goal(Array(1)),host),/invalid goal values/));
+test('rejects class instances as task input',()=>{class Fake{constructor(){Object.assign(this,task());}}assert.throws(()=>parseTask(new Fake()),/invalid task/);});
+test('rejects accessor task fields without calling getter',()=>{let calls=0;const t=task();Object.defineProperty(t,'input',{enumerable:true,get(){calls++;return 'hello';}});assert.throws(()=>parseTask(t),/invalid task/);assert.equal(calls,0);});
+test('rejects hidden authorization field',()=>{const t=task();Object.defineProperty(t,'permission',{value:'ALLOW'});assert.throws(()=>parseTask(t),/invalid task fields/);});
+test('rejects duplicate task IDs before execution',async()=>assert.rejects(runGoal(goal([task(),task()]),host),/duplicate task/));
+test('rejects goal accessors without invoking getter',async()=>{let calls=0;const g=goal([task()]);Object.defineProperty(g,'tasks',{enumerable:true,get(){calls++;return [task()];}});await assert.rejects(runGoal(g,host),/invalid goal/);assert.equal(calls,0);});
+test('rejects forged task permission',()=>assert.throws(()=>parseTask({...task(),permission:'ALLOW'}),/invalid task fields/));
+test('accepts ordinary JSON and freezes dependencies',()=>{const t=parseTask(JSON.parse(JSON.stringify(task())));assert.equal(t.input,'hello');assert.ok(Object.isFrozen(t.deps));});

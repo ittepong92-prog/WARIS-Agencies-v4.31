@@ -1,4 +1,4 @@
-import {parseTask,type Task} from './contract.js';
+import {parseTask,plainDataRecord,denseDataArray,type Task} from './contract.js';
 import {decide,type TrustedContext} from './aegis.js';
 import {readyBatch,type State} from './pm.js';
 import {runCommand} from './nexus.js';
@@ -9,10 +9,10 @@ type Goal=Readonly<{goalId:string;sessionId:string;space:string;tasks:readonly T
 type Receipt=Readonly<{id:string;state:State;output?:string;reason?:string}>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 function parseGoal(v:unknown,space:string):Goal {
-  if(!v||typeof v!=='object'||Array.isArray(v))throw Error('invalid goal');
+  if(!plainDataRecord(v))throw Error('invalid goal');
   const g=v as Record<string,unknown>;
   if(Object.keys(g).length!==4||!['goalId','sessionId','space','tasks'].every(k=>Object.hasOwn(g,k)))throw Error('invalid goal fields');
-  if(!token(g.goalId)||!token(g.sessionId)||g.space!==space||!token(g.space)||!Array.isArray(g.tasks)||g.tasks.length<1||g.tasks.length>512)throw Error('invalid goal values');
+  if(!token(g.goalId)||!token(g.sessionId)||g.space!==space||!token(g.space)||!denseDataArray(g.tasks,512)||g.tasks.length<1)throw Error('invalid goal values');
   const tasks=g.tasks.map(parseTask);
   if(tasks.some(t=>t.space!==space))throw Error('cross-space goal');
   return {goalId:g.goalId,sessionId:g.sessionId,space,tasks};
