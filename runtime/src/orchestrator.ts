@@ -22,7 +22,7 @@ function indexSkills(host:Host):Map<string,Skill>{
 const blocked=(t:Task,reason:string):Receipt=>({id:t.id,state:'BLOCKED',reason});
 const verified=(t:Task,output:string,valid:boolean):Receipt=>valid?{id:t.id,state:'VERIFIED',output}:{id:t.id,state:'FAILED',reason:'verification'};
 // Offline only: mock budget is UTF-16 code units, not model tokens or money.
-export async function runGoal(input:unknown,host:Host){
+export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly Task[])=>Promise<ReadonlySet<string>>){
   const g=parseGoal(input,host.space),skills=indexSkills(host),cache=new SnapshotCache();
   const states=new Map<string,State>(),receipts=new Map<string,Receipt>(),batches:string[][]=[];
   const metrics={skillReads:0,aiUnits:0,externalCalls:0};
@@ -50,9 +50,10 @@ export async function runGoal(input:unknown,host:Host){
   for(;;){
     const batch=readyBatch(g.tasks,states,host.capacity);
     if(!batch.length)break;
+    const allowed=batchGate?await batchGate(Object.freeze([...batch])):null;
     batches.push(batch.map(t=>t.id));
     for(const t of batch)states.set(t.id,'RUNNING');
-    const results=await Promise.all(batch.map(async t=>{try{return await execute(t);}catch{return {id:t.id,state:'FAILED',reason:'execution error'} as Receipt;}}));
+    const results=await Promise.all(batch.map(async t=>{try{return allowed&&!allowed.has(t.id)?blocked(t,'resource permission'):await execute(t);}catch{return {id:t.id,state:'FAILED',reason:'execution error'} as Receipt;}}));
     for(const r of results){states.set(r.id,r.state);receipts.set(r.id,r);}
   }
   const tasks=g.tasks.map(t=>receipts.get(t.id)??blocked(t,'dependency not verified'));

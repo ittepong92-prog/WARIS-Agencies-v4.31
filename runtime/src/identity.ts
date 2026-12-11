@@ -1,0 +1,63 @@
+import {plainDataRecord,denseDataArray,type Task} from './contract.js';
+import {parseGoal} from './goal-contract.js';
+import {runGoal,type Host} from './orchestrator.js';
+import type {Effect} from './aegis.js';
+export type ResourceRule=Readonly<{principal:string;space:string;command:string;resource:string;revision:number;effect:Effect}>;
+export type Session=Readonly<{principal:string;space:string;sessionId:string;active:boolean;permissionRevision:string;rules:readonly ResourceRule[]}>;
+type Claims=Readonly<{principal:string;sessionId:string;expires:number}>;
+// Only trusted server code supplies these callbacks. verify MUST cryptographically verify the credential before returning claims.
+export type IdentityDependencies=Readonly<{
+  verify:(credential:string)=>Promise<unknown>;
+  readSession:(principal:string,sessionId:string,space:string)=>Promise<unknown>;
+  issuer:string;audience:string;now:()=>number;
+  skills:Host['skills'];capacity:number;aiBudget:number;
+}>;
+const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+const revision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=2147483647;
+const seconds=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+const effect=(v:unknown):v is Effect=>v==='ALLOW'||v==='DENY'||v==='HOLD';
+const resourceOf=(t:Task)=>t.command==='skill.read'?'skill:'+t.input:'task:'+t.id;
+function parseRule(v:unknown):ResourceRule|null {
+  if(!plainDataRecord(v)||!token(v.principal)||!token(v.space)||!token(v.command)||typeof v.resource!=='string'||!v.resource.length||v.resource.length>256||!revision(v.revision)||!effect(v.effect))return null;
+  return Object.freeze({principal:v.principal,space:v.space,command:v.command,resource:v.resource,revision:v.revision,effect:v.effect});
+}
+function parseSession(v:unknown,claims:Claims,space:string):Session {
+  if(!plainDataRecord(v)||v.principal!==claims.principal||v.sessionId!==claims.sessionId||v.space!==space||v.active!==true||!token(v.permissionRevision)||!denseDataArray(v.rules,2048))throw Error('session unavailable');
+  const rules=v.rules.map(parseRule);
+  if(rules.some(r=>r===null))throw Error('session invalid policy');
+  return Object.freeze({principal:claims.principal,sessionId:claims.sessionId,space,active:true,permissionRevision:v.permissionRevision,rules:Object.freeze(rules.filter((r):r is ResourceRule=>r!==null))});
+}
+export function decideResource(task:Task,session:Session):Effect {
+  if(session.active!==true||session.space!==task.space)return 'DENY';
+  const rules=session.rules.filter(r=>r.principal===session.principal&&r.space===task.space&&r.command===task.command&&r.resource===resourceOf(task)&&r.revision===task.revision);
+  if(!rules.length||rules.some(r=>!effect(r.effect)||r.effect==='DENY'))return 'DENY';
+  return rules.some(r=>r.effect==='HOLD')?'HOLD':'ALLOW';
+}
+async function authenticate(credential:string,d:IdentityDependencies):Promise<Claims>{
+  let v:unknown;
+  try{if(typeof credential!=='string'||!credential.length||credential.length>16384)throw Error();v=await d.verify(credential);}catch{throw Error('authentication failed');}
+  const now=d.now();
+  if(!plainDataRecord(v)||!seconds(now)||!d.issuer||!d.audience||v.iss!==d.issuer||v.aud!==d.audience||!token(v.sub)||!token(v.sid)||!seconds(v.exp)||v.exp<=now||(Object.hasOwn(v,'nbf')&&(!seconds(v.nbf)||v.nbf>now)))throw Error('authentication failed');
+  return Object.freeze({principal:v.sub,sessionId:v.sid,expires:v.exp});
+}
+// Protected offline entry point. No network listener, live verifier, database credential or external execution.
+export async function runAuthenticatedGoal(credential:string,input:unknown,d:IdentityDependencies){
+  const claims=await authenticate(credential,d);
+  if(!plainDataRecord(input)||!token(input.space))throw Error('invalid goal');
+  const g=parseGoal(input,input.space);
+  if(g.sessionId!==claims.sessionId)throw Error('session mismatch');
+  const current=async()=>{
+    try{const before=d.now();if(!seconds(before)||before>=claims.expires)throw Error();
+      const session=parseSession(await d.readSession(claims.principal,claims.sessionId,g.space),claims,g.space);
+      const after=d.now();if(!seconds(after)||after<before||after>=claims.expires)throw Error();return session;
+    }catch{throw Error('session unavailable');}
+  };
+  const initial=await current();
+  // Command-level gate is internal; the mandatory batch gate below enforces exact resource policy.
+  const host:Host={principal:claims.principal,space:g.space,permissionRevision:initial.permissionRevision,skills:d.skills,capacity:d.capacity,aiBudget:d.aiBudget,rules:[...new Set(g.tasks.map(t=>t.command))].map(command=>({principal:claims.principal,space:g.space,command,effect:'ALLOW'}))};
+  const check=async()=>{const s=await current();if(s.permissionRevision!==initial.permissionRevision||JSON.stringify(s.rules)!==JSON.stringify(initial.rules))throw Error('session changed');return s;};
+  const normalized=g.schemaVersion===1?{goalId:g.goalId,sessionId:g.sessionId,space:g.space,tasks:g.tasks}:g;
+  const result=await runGoal(normalized,host,async batch=>{const s=await check();return new Set(batch.filter(t=>decideResource(t,s)==='ALLOW').map(t=>t.id));});
+  // Revalidate before releasing results, including cached skill content. This is not atomic authorization of external side effects.
+  await check();return result;
+}
