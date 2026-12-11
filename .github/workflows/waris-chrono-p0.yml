@@ -1,0 +1,48 @@
+name: WARIS CHRONO P0
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main', 'feature/waris-v431-chrono']
+    paths: ['chrono/**', '.github/workflows/waris-chrono-p0.yml']
+permissions:
+  contents: read
+jobs:
+  postgres-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-disposable-only
+          POSTGRES_DB: waris_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d waris_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: ci-disposable-only
+      PGDATABASE: waris_ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Verify and run isolated PostgreSQL tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
+          command -v psql
+          psql --version
+          sha256sum chrono/migrations/*.sql chrono/tests/*.sql
+          for migration in chrono/migrations/*.sql; do
+            psql -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+          done
+          set +e
+          psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p0.sql
+          status=$?
+          set -e
+          echo "TEST_EXIT_CODE=$status"
+          exit "$status"
