@@ -62,7 +62,7 @@ jobs:
           npm exec --yes --package=typescript@5.8.3 -- tsc --version
           npm exec --yes --package=typescript@5.8.3 -- tsc -p tsconfig.json
           set +e
-          node --test tests/core.test.mjs
+          node --test tests/*.test.mjs
           status=$?
           set -e
           echo "TEST_EXIT_CODE=$status"
