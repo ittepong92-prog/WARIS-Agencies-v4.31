@@ -10,7 +10,7 @@ export type IdentityDependencies=Readonly<{
   verify:(credential:string)=>Promise<unknown>;
   readSession:(principal:string,sessionId:string,space:string)=>Promise<unknown>;
   issuer:string;audience:string;now:()=>number;
-  skills:Host['skills'];capacity:number;aiBudget:number;readSkill?:Host['readSkill'];skillClock?:Host['skillClock'];
+  skills:Host['skills'];capacity:number;aiBudget:number;readSkill?:Host['readSkill'];skillClock?:Host['skillClock'];checkpoint?:Host['checkpoint'];
 }>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const revision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=2147483647;
@@ -54,7 +54,7 @@ export async function runAuthenticatedGoal(credential:string,input:unknown,d:Ide
   };
   const initial=await current();
   // Command-level gate is internal; the mandatory batch gate below enforces exact resource policy.
-  const host:Host={principal:claims.principal,space:g.space,permissionRevision:initial.permissionRevision,skills:d.skills,capacity:d.capacity,aiBudget:d.aiBudget,...(d.readSkill?{readSkill:d.readSkill}:{}),...(d.skillClock?{skillClock:d.skillClock}:{}),rules:[...new Set(g.tasks.map(t=>t.command))].map(command=>({principal:claims.principal,space:g.space,command,effect:'ALLOW'}))};
+  const host:Host={principal:claims.principal,space:g.space,permissionRevision:initial.permissionRevision,skills:d.skills,capacity:d.capacity,aiBudget:d.aiBudget,...(d.readSkill?{readSkill:d.readSkill}:{}),...(d.skillClock?{skillClock:d.skillClock}:{}),...(d.checkpoint?{checkpoint:d.checkpoint}:{}),rules:[...new Set(g.tasks.map(t=>t.command))].map(command=>({principal:claims.principal,space:g.space,command,effect:'ALLOW'}))};
   const check=async()=>{const s=await current();if(s.permissionRevision!==initial.permissionRevision||JSON.stringify(s.rules)!==JSON.stringify(initial.rules))throw Error('session changed');return s;};
   const normalized=g.schemaVersion===1?{goalId:g.goalId,sessionId:g.sessionId,space:g.space,tasks:g.tasks}:g;
   const result=await runGoal(normalized,host,async batch=>{const s=await check();return new Set(batch.filter(t=>decideResource(t,s)==='ALLOW').map(t=>t.id));});

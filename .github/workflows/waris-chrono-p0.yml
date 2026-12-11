@@ -36,13 +36,17 @@ jobs:
           echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
           command -v psql
           psql --version
-          sha256sum chrono/migrations/*.sql chrono/tests/*.sql
+          sha256sum chrono/migrations/*.sql chrono/tests/*.sql chrono/drafts/p16_checkpoint_cas.sql
           for migration in chrono/migrations/*.sql; do
             psql -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
           done
           set +e
           psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p0.sql
           status=$?
+          if [ "$status" -eq 0 ]; then
+            psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p16_checkpoint.sql
+            status=$?
+          fi
           set -e
           echo "TEST_EXIT_CODE=$status"
           exit "$status"
