@@ -1,22 +1,13 @@
-import {parseTask,plainDataRecord,denseDataArray,type Task} from './contract.js';
+import type {Task} from './contract.js';
+import {parseGoal} from './goal-contract.js';
 import {decide,type TrustedContext} from './aegis.js';
 import {readyBatch,type State} from './pm.js';
 import {runCommand} from './nexus.js';
 import {SnapshotCache} from './chrono.js';
 type Skill=Readonly<{id:string;space:string;revision:number;status:string;evidenceState:string;markdown:string}>;
 export type Host=TrustedContext & Readonly<{permissionRevision:string;skills:readonly Skill[];capacity:number;aiBudget:number}>;
-type Goal=Readonly<{goalId:string;sessionId:string;space:string;tasks:readonly Task[]}>;
 type Receipt=Readonly<{id:string;state:State;output?:string;reason?:string}>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
-function parseGoal(v:unknown,space:string):Goal {
-  if(!plainDataRecord(v))throw Error('invalid goal');
-  const g=v as Record<string,unknown>;
-  if(Object.keys(g).length!==4||!['goalId','sessionId','space','tasks'].every(k=>Object.hasOwn(g,k)))throw Error('invalid goal fields');
-  if(!token(g.goalId)||!token(g.sessionId)||g.space!==space||!token(g.space)||!denseDataArray(g.tasks,512)||g.tasks.length<1)throw Error('invalid goal values');
-  const tasks=g.tasks.map(parseTask);
-  if(tasks.some(t=>t.space!==space))throw Error('cross-space goal');
-  return {goalId:g.goalId,sessionId:g.sessionId,space,tasks};
-}
 function indexSkills(host:Host):Map<string,Skill>{
   if(!token(host.principal)||!token(host.space)||!token(host.permissionRevision)||!Number.isSafeInteger(host.aiBudget)||host.aiBudget<0||host.aiBudget>65536||!Array.isArray(host.skills)||host.skills.length>512)throw Error('invalid host');
   const m=new Map<string,Skill>();
@@ -35,6 +26,7 @@ export async function runGoal(input:unknown,host:Host){
   const g=parseGoal(input,host.space),skills=indexSkills(host),cache=new SnapshotCache();
   const states=new Map<string,State>(),receipts=new Map<string,Receipt>(),batches:string[][]=[];
   const metrics={skillReads:0,aiUnits:0,externalCalls:0};
+  const budget=g.schemaVersion===2?Math.min(host.aiBudget,g.budget.maxAiUnits):host.aiBudget;
   const execute=async(t:Task):Promise<Receipt>=>{
     if(decide(t,host)!=='ALLOW')return blocked(t,'permission');
     if(t.command==='echo'){
@@ -49,7 +41,7 @@ export async function runGoal(input:unknown,host:Host){
     }
     if(t.command==='ai.mock'){
       const output='MOCK:'+t.input,units=t.input.length+output.length;
-      if(metrics.aiUnits+units>host.aiBudget)return blocked(t,'mock budget');
+      if(metrics.aiUnits+units>budget)return blocked(t,'mock budget');
       metrics.aiUnits+=units;
       return verified(t,output,output.startsWith('MOCK:')&&output.slice(5)===t.input);
     }
@@ -64,5 +56,5 @@ export async function runGoal(input:unknown,host:Host){
     for(const r of results){states.set(r.id,r.state);receipts.set(r.id,r);}
   }
   const tasks=g.tasks.map(t=>receipts.get(t.id)??blocked(t,'dependency not verified'));
-  return {goalId:g.goalId,sessionId:g.sessionId,space:g.space,status:tasks.every(t=>t.state==='VERIFIED')?'VERIFIED':tasks.some(t=>t.state==='FAILED')?'FAILED':'BLOCKED',tasks,batches,metrics};
+  return {goalId:g.goalId,sessionId:g.sessionId,space:g.space,status:tasks.every(t=>t.state==='VERIFIED')?(g.schemaVersion===2?'EXECUTED':'VERIFIED'):tasks.some(t=>t.state==='FAILED')?'FAILED':'BLOCKED',...(g.schemaVersion===2?{acceptance:'PENDING' as const}:{}),tasks,batches,metrics};
 }
