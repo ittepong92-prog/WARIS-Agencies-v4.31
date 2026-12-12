@@ -5,12 +5,12 @@ const query={space:'project-one',principal:'user-one',sessionId:'11111111-1111-4
 const anonKey='eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYW5vbiJ9.signature';
 const userJwt='eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1c2VyLW9uZSIsInJvbGUiOiJhdXRoZW50aWNhdGVkIn0.signature';
 const response=(body,status=200)=>({ok:status>=200&&status<300,status,headers:{get:n=>n==='content-type'?'application/json; charset=utf-8':null},json:async()=>body});
-test('read uses caller JWT, publishable key, private schema and exact session filters',async()=>{
+test('read uses caller JWT, publishable key, RLS-protected public view and exact session filters',async()=>{
  let request;
  const read=createSupabaseMemoryRead({url:'https://example.supabase.co',publishableKey:anonKey,getAccessToken:async(p,s)=>{assert.equal(p,query.principal);assert.equal(s,query.sessionId);return userJwt;},transport:async(url,init)=>{request={url,init};return response([]);}});
  assert.deepEqual(await read(query,new AbortController().signal),[]);
  assert.equal(request.init.method,'GET');assert.equal(request.init.headers.apikey,anonKey);
- assert.equal(request.init.headers.authorization,'Bearer '+userJwt);assert.equal(request.init.headers['accept-profile'],'waris_core');
+ assert.equal(request.init.headers.authorization,'Bearer '+userJwt);assert.equal(request.url.split('?')[0],'https://example.supabase.co/rest/v1/waris_memory_read');assert.equal(request.init.headers.accept,'application/json');
  assert.match(request.url,/space=eq.project-one/);assert.match(request.url,/record_id=eq.22222222/);
  assert.match(request.url,/revision=eq.5/);assert.match(request.url,/memory_slot=eq.M5/);
  assert.match(request.url,/status=eq.VERIFIED/);assert.match(request.url,/session_id/);

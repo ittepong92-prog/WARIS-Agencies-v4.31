@@ -15,7 +15,7 @@ function bearer(value:unknown):value is string{return typeof value==='string'&&v
 export function createSupabaseMemoryRead(config:SupabaseMemoryConfig):AuthorizedMemoryRead{
  let base:URL;try{base=new URL(config.url);}catch{throw Error('invalid Supabase URL');}
  if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||base.pathname!=='/'||!publishableKey(config.publishableKey)||typeof config.getAccessToken!=='function'||typeof config.transport!=='function')throw Error('invalid Supabase memory configuration');
- const endpoint=base.origin+'/rest/v1/memory';
+ const endpoint=base.origin+'/rest/v1/waris_memory_read';
  return async(query:MemoryReadQuery,signal:AbortSignal)=>{
   if(signal.aborted)throw Error('memory read cancelled');
   if(!query||typeof query.space!=='string'||!query.space||typeof query.principal!=='string'||!query.principal||typeof query.sessionId!=='string'||!query.sessionId||typeof query.id!=='string'||!query.id||!Number.isSafeInteger(query.revision)||query.revision<1)throw Error('invalid memory query');
@@ -24,7 +24,7 @@ export function createSupabaseMemoryRead(config:SupabaseMemoryConfig):Authorized
   const fields='space,record_id,revision,memory_slot,status,evidence_state,content,source,valid_from,valid_to,expires_at';
   const filters='?select='+fields+'&space=eq.'+encodeURIComponent(query.space)+'&record_id=eq.'+encodeURIComponent(query.id)+'&revision=eq.'+query.revision+'&memory_slot=eq.M5&status=eq.VERIFIED&evidence_state=eq.SUPPORTED&or=(session_id.is.null,session_id.eq.'+encodeURIComponent(query.sessionId)+')&limit=2';
   let response:SupabaseResponse;
-  try{response=await config.transport(endpoint+filters,{method:'GET',signal,headers:{apikey:config.publishableKey,authorization:'Bearer '+accessToken,accept:'application/json','accept-profile':'waris_core'}});}catch{throw Error('Supabase memory transport failed');}
+  try{response=await config.transport(endpoint+filters,{method:'GET',signal,headers:{apikey:config.publishableKey,authorization:'Bearer '+accessToken,accept:'application/json'}});}catch{throw Error('Supabase memory transport failed');}
   if(signal.aborted)throw Error('memory read cancelled');
   if(!response.ok)throw Error('Supabase memory read denied ('+response.status+')');
   if(!(response.headers.get('content-type')??'').toLowerCase().includes('application/json'))throw Error('invalid Supabase memory response');
