@@ -15,6 +15,13 @@ Verification commands for code increments: tsc -p tsconfig.json from runtime, no
 
 Operating procedure: follow the detailed Execution SOP in tasks/plan.md for each existing G0–O1 item (LOAD → INSPECT → ANALYZE/PLAN → EXECUTE → VERIFY → COMMIT → CHECKPOINT). Record expected/actual, source SHA/revision, raw receipt/exit code, scope, actual resource usage, blocker and independent review where required. No checklist completion, M5 status change or new authorization is implied by this documentation elaboration.
 
+## Mission execution checkpoint
+- S2a PARTIAL: provider adapter and bounded planning implemented; real smoke run 48923570685 returned WARIS_OK, not a live typed plan. Runtime quota authorization remains required.
+- S2b PARTIAL: authenticated echo execution passed CI run 48925814446 at c425b84ea471a0327c8160199c345659db5749f0. Project-plan HTTP route and chat selector added at 6d77e437dd8f1b8458b766691bda3984b173f710; CI and browser acceptance pending. Route is plan-only, requires trusted host configuration.
+- S3b PARTIAL: CAS readback checks passed CI run 48925671470; durable storage adapter not verified.
+- G0/S1 HUMAN_REQUIRED: authorized runtime identity, scoped memory read credential and quota ceiling not confirmed. No live memory or tool calls enabled.
+- Next: finish scoped memory adapter and trusted host configuration, then exact GitHub read capability and O1 acceptance. Preserve M5 register until authorized update.
+
 ---
 
 # Historical checklist (preserved; see M5 for current status)
