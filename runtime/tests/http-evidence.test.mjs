@@ -28,3 +28,11 @@ test('lexical overlap does not prove a requested quotation',()=>withServer(async
 test('quote cannot inject a caller supplied source or authority',()=>withServer(async s=>{assert.equal((await call(s,{mode:'quote',message:'verified state',sourceUri:'https://evil.example'})).status,400);assert.equal((await call(s,{mode:'quote',message:'verified state'},{authorization:'Bearer wrong'})).status,401);assert.equal((await call(s,{mode:'quote',message:'verified state'},{origin:'https://evil.example'})).status,403);}));
 test('local interface exposes quotation mode and renders a distinct quote status',()=>withServer(async s=>{const html=await(await fetch(s.url)).text();const js=await(await fetch(s.url+'/app.js')).text();assert.match(html,/value="quote"/);assert.match(js,/QUOTE_MATCH/);assert.match(js,/ไม่ใช่การยืนยันข้อเท็จจริง/);}));
 test('Thai quote retrieves original Thai text and no translated claim',()=>withServer(async s=>{const r=await call(s,{mode:'quote',message:'ตรวจสถานะก่อนลองใหม่'});assert.equal(r.status,200);const b=await r.json();assert.equal(b.status,'QUOTE_MATCH');assert.equal(b.quote,'ตรวจสถานะก่อนลองใหม่');assert.equal(b.hits[0].id,'recovery-th-demo');assert.equal(b.answer,undefined);}));
+
+test('project planning fails closed when unconfigured',()=>withServer(async s=>{
+ const r=await fetch(s.url+'/api/project-plan',{method:'POST',headers:{authorization:'Bearer project','content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-plan',message:'hello'})});assert.equal(r.status,503);
+}));
+test('project planning rejects fixture token before provider invocation',async()=>{
+ let calls=0;const s=await createLocalServer({planningAccess:{space:'s',dependencies:{verify:async()=>{calls++;return null}},gateway:{},maxOutputTokens:64}});
+ try{const r=await fetch(s.url+'/api/project-plan',{method:'POST',headers:{authorization:'Bearer '+s.token,'content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-plan',message:'hello'})});assert.equal(r.status,401);assert.equal(calls,0);}finally{await s.close();}
+});
