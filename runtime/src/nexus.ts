@@ -5,6 +5,7 @@ export type Capability=Readonly<{command:string;provider:string;mode:'OFFLINE';p
 const registry:readonly Capability[]=Object.freeze([
   Object.freeze({command:'echo',provider:'local',mode:'OFFLINE' as const,permission:'echo',inputSchema:'string',outputSchema:'string',maxInputUnits:8192,maxOutputUnits:8192,recovery:'PURE' as const}),
   Object.freeze({command:'skill.read',provider:'scoped-read-port',mode:'OFFLINE' as const,permission:'skill.read',inputSchema:'skill-id@revision',outputSchema:'validated markdown',maxInputUnits:139,maxOutputUnits:65536,recovery:'READ_ONLY' as const}),
+  Object.freeze({command:'knowledge.search',provider:'scoped-lexical-index',mode:'OFFLINE' as const,permission:'knowledge.search',inputSchema:'collection/query/k/maxUnits JSON',outputSchema:'bounded provenance-bearing search result',maxInputUnits:8192,maxOutputUnits:32768,recovery:'READ_ONLY' as const}),
   Object.freeze({command:'ai.mock',provider:'scripted',mode:'OFFLINE' as const,permission:'ai.mock',inputSchema:'string',outputSchema:'scripted output',maxInputUnits:8192,maxOutputUnits:8197,recovery:'METERED_FIXTURE' as const})
 ]);
 const byCommand=new Map(registry.map(c=>[c.command,c]));

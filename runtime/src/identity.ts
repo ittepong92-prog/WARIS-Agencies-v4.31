@@ -2,6 +2,7 @@ import {plainDataRecord,denseDataArray,type Task} from './contract.js';
 import {parseGoal} from './goal-contract.js';
 import {runGoal,type Host} from './orchestrator.js';
 import type {Effect} from './aegis.js';
+import {parseKnowledgeQuery} from './knowledge.js';
 export type ResourceRule=Readonly<{principal:string;space:string;command:string;resource:string;revision:number;effect:Effect}>;
 export type Session=Readonly<{principal:string;space:string;sessionId:string;active:boolean;permissionRevision:string;rules:readonly ResourceRule[]}>;
 type Claims=Readonly<{principal:string;sessionId:string;expires:number}>;
@@ -10,13 +11,17 @@ export type IdentityDependencies=Readonly<{
   verify:(credential:string)=>Promise<unknown>;
   readSession:(principal:string,sessionId:string,space:string)=>Promise<unknown>;
   issuer:string;audience:string;now:()=>number;
-  skills:Host['skills'];capacity:number;aiBudget:number;readSkill?:Host['readSkill'];skillClock?:Host['skillClock'];checkpoint?:Host['checkpoint'];
+  skills:Host['skills'];capacity:number;aiBudget:number;readSkill?:Host['readSkill'];skillClock?:Host['skillClock'];checkpoint?:Host['checkpoint'];knowledge?:Host['knowledge'];knowledgeClock?:Host['knowledgeClock'];
 }>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const revision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0&&v<=2147483647;
 const seconds=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 const effect=(v:unknown):v is Effect=>v==='ALLOW'||v==='DENY'||v==='HOLD';
-const resourceOf=(t:Task)=>t.command==='skill.read'?'skill:'+t.input:'task:'+t.id;
+function resourceOf(t:Task):string|null{
+  if(t.command==='skill.read')return 'skill:'+t.input;
+  if(t.command==='knowledge.search'){try{return 'knowledge:'+parseKnowledgeQuery(t.input).collection;}catch{return null;}}
+  return 'task:'+t.id;
+}
 function parseRule(v:unknown):ResourceRule|null {
   if(!plainDataRecord(v)||!token(v.principal)||!token(v.space)||!token(v.command)||typeof v.resource!=='string'||!v.resource.length||v.resource.length>256||!revision(v.revision)||!effect(v.effect))return null;
   return Object.freeze({principal:v.principal,space:v.space,command:v.command,resource:v.resource,revision:v.revision,effect:v.effect});
@@ -29,7 +34,8 @@ function parseSession(v:unknown,claims:Claims,space:string):Session {
 }
 export function decideResource(task:Task,session:Session):Effect {
   if(session.active!==true||session.space!==task.space)return 'DENY';
-  const rules=session.rules.filter(r=>r.principal===session.principal&&r.space===task.space&&r.command===task.command&&r.resource===resourceOf(task)&&r.revision===task.revision);
+  const resource=resourceOf(task);if(resource===null)return 'DENY';
+  const rules=session.rules.filter(r=>r.principal===session.principal&&r.space===task.space&&r.command===task.command&&r.resource===resource&&r.revision===task.revision);
   if(!rules.length||rules.some(r=>!effect(r.effect)||r.effect==='DENY'))return 'DENY';
   return rules.some(r=>r.effect==='HOLD')?'HOLD':'ALLOW';
 }
@@ -54,7 +60,7 @@ export async function runAuthenticatedGoal(credential:string,input:unknown,d:Ide
   };
   const initial=await current();
   // Command-level gate is internal; the mandatory batch gate below enforces exact resource policy.
-  const host:Host={principal:claims.principal,space:g.space,permissionRevision:initial.permissionRevision,skills:d.skills,capacity:d.capacity,aiBudget:d.aiBudget,...(d.readSkill?{readSkill:d.readSkill}:{}),...(d.skillClock?{skillClock:d.skillClock}:{}),...(d.checkpoint?{checkpoint:d.checkpoint}:{}),rules:[...new Set(g.tasks.map(t=>t.command))].map(command=>({principal:claims.principal,space:g.space,command,effect:'ALLOW'}))};
+  const host:Host={principal:claims.principal,space:g.space,permissionRevision:initial.permissionRevision,skills:d.skills,capacity:d.capacity,aiBudget:d.aiBudget,...(d.readSkill?{readSkill:d.readSkill}:{}),...(d.skillClock?{skillClock:d.skillClock}:{}),...(d.checkpoint?{checkpoint:d.checkpoint}:{}),...(d.knowledge?{knowledge:d.knowledge}:{}),...(d.knowledgeClock?{knowledgeClock:d.knowledgeClock}:{}),rules:[...new Set(g.tasks.map(t=>t.command))].map(command=>({principal:claims.principal,space:g.space,command,effect:'ALLOW'}))};
   const check=async()=>{const s=await current();if(s.permissionRevision!==initial.permissionRevision||JSON.stringify(s.rules)!==JSON.stringify(initial.rules))throw Error('session changed');return s;};
   const normalized=g.schemaVersion===1?{goalId:g.goalId,sessionId:g.sessionId,space:g.space,tasks:g.tasks}:g;
   const result=await runGoal(normalized,host,async batch=>{const s=await check();return new Set(batch.filter(t=>decideResource(t,s)==='ALLOW').map(t=>t.id));});

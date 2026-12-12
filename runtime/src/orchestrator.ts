@@ -7,8 +7,9 @@ import {routeSpecialist} from './specialists.js';
 import {GoalJournal,type CheckpointPort} from './checkpoint.js';
 import {OfflineGateway} from './ai-gateway.js';
 import {SnapshotCache,ScopedSkillReader,type SkillLoader} from './chrono.js';
+import {KnowledgeIndex,parseKnowledgeQuery} from './knowledge.js';
 type Skill=Readonly<{id:string;space:string;revision:number;status:string;evidenceState:string;markdown:string}>;
-export type Host=TrustedContext & Readonly<{permissionRevision:string;skills:readonly Skill[];capacity:number;aiBudget:number;readSkill?:SkillLoader;skillClock?:()=>number;checkpoint?:CheckpointPort}>;
+export type Host=TrustedContext & Readonly<{permissionRevision:string;skills:readonly Skill[];capacity:number;aiBudget:number;readSkill?:SkillLoader;skillClock?:()=>number;checkpoint?:CheckpointPort;knowledge?:readonly unknown[];knowledgeClock?:()=>number}>;
 type Receipt=Readonly<{id:string;state:State;output?:string;reason?:string}>;
 const token=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 function indexSkills(host:Host):Map<string,Skill>{
@@ -33,6 +34,7 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
   const reader=host.readSkill?new ScopedSkillReader({space:g.space,principal:host.principal,permissionRevision:host.permissionRevision},async (q,signal)=>{metrics.skillReads++;return host.readSkill!(q,signal);},host.skillClock):null;
   const budget=g.schemaVersion===2?Math.min(host.aiBudget,g.budget.maxAiUnits):host.aiBudget;
   const gateway=new OfflineGateway(budget);
+  const knowledgeIndexes=new Map<string,Promise<KnowledgeIndex>>();
   const journal=host.checkpoint?await GoalJournal.open(host.checkpoint,g,host):null;
   const recovered=journal?.done.length??0;
   if(journal&&recovered){
@@ -58,6 +60,14 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
       if(!s||s.status!=='REUSABLE'||s.evidenceState!=='SUPPORTED')return blocked(t,'skill unavailable');
       const value=await cache.read({space:g.space,principal:host.principal,revision:String(s.revision),resource:s.id,permissionRevision:host.permissionRevision},300000,async()=>{metrics.skillReads++;return s.markdown;});
       return typeof value==='string'?verified(t,value,value===s.markdown):{id:t.id,state:'FAILED',reason:'invalid skill response'};
+    }
+    if(t.command==='knowledge.search'){
+      const query=parseKnowledgeQuery(t.input);
+      if(!host.knowledge)return blocked(t,'knowledge unavailable');
+      let index=knowledgeIndexes.get(query.collection);
+      if(!index){index=KnowledgeIndex.build(host.knowledge,host,query.collection);knowledgeIndexes.set(query.collection,index);}
+      const result=(await index).search(query,host.knowledgeClock?.()??Date.now());
+      return result.status==='FOUND'?verified(t,JSON.stringify(result),true):blocked(t,result.reason);
     }
     if(t.command==='ai.mock'){
       const r=gateway.run(t.input,t.input.length+5,input=>({output:'MOCK:'+input}));

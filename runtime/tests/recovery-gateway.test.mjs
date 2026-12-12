@@ -8,10 +8,10 @@ import {OfflineGateway} from '../dist/ai-gateway.js';
 import {runGoal} from '../dist/orchestrator.js';
 const task=(id='a',patch={})=>({id,space:'s',intent:'build',revision:1,command:'echo',input:'hello',deps:[],priority:0,timeoutMs:500,...patch});
 const goal=(tasks=[task()])=>({goalId:'g',sessionId:'ss',space:'s',tasks});
-const host=(patch={})=>({principal:'worker',space:'s',rules:['echo','skill.read','ai.mock'].map(command=>({principal:'worker',space:'s',command,effect:'ALLOW'})),permissionRevision:'p1',skills:[],capacity:1,aiBudget:100,...patch});
+const host=(patch={})=>({principal:'worker',space:'s',rules:['echo','skill.read','knowledge.search','ai.mock'].map(command=>({principal:'worker',space:'s',command,effect:'ALLOW'})),permissionRevision:'p1',skills:[],capacity:1,aiBudget:100,...patch});
 function memoryPort(){let row=null;let writes=0;return {get row(){return row;},get writes(){return writes;},set row(v){row=v;},load:async()=>structuredClone(row),compareAndSet:async(_key,expected,next)=>{writes++;if((row?.version??0)!==expected)return false;row=structuredClone(next);return true;}};}
 const chain=()=>goal([task(),task('b',{deps:['a']})]);
-test('capability registry lists only implemented offline boundaries',()=>{assert.deepEqual(listCapabilities().map(x=>x.command),['echo','skill.read','ai.mock']);assert.ok(listCapabilities().every(x=>x.mode==='OFFLINE'));});
+test('capability registry lists only implemented offline boundaries',()=>{assert.deepEqual(listCapabilities().map(x=>x.command),['echo','skill.read','knowledge.search','ai.mock']);assert.ok(listCapabilities().every(x=>x.mode==='OFFLINE'));});
 test('unknown and inherited command names are not registered',()=>{assert.equal(getCapability('shell'),null);assert.equal(getCapability('__proto__'),null);});
 test('capability metadata immutable',()=>{assert.ok(Object.isFrozen(getCapability('echo')));assert.ok(Object.isFrozen(listCapabilities()));});
 test('mock meter measures input and output code units, not tokens',()=>{const g=new OfflineGateway(15);assert.deepEqual(g.run('hello',10,()=>({output:'MOCK:hello'})),{status:'EXECUTED',output:'MOCK:hello'});assert.equal(g.used,15);});
