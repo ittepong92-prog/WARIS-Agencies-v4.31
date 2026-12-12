@@ -13,6 +13,8 @@ Runtime baseline: 540a53e2383c98d7e29cf6f648812c4d423a17e2. O1 is one real, auth
 
 Verification commands for code increments: tsc -p tsconfig.json from runtime, node --test tests/<affected>.test.mjs; full node --test tests/*.test.mjs and isolated SQL workflow for final candidate as applicable. Documentation-only change does not certify runtime or require repeating unchanged runtime tests. No completed outcome asserted by this checklist.
 
+Operating procedure: follow the detailed Execution SOP in tasks/plan.md for each existing G0–O1 item (LOAD → INSPECT → ANALYZE/PLAN → EXECUTE → VERIFY → COMMIT → CHECKPOINT). Record expected/actual, source SHA/revision, raw receipt/exit code, scope, actual resource usage, blocker and independent review where required. No checklist completion, M5 status change or new authorization is implied by this documentation elaboration.
+
 ---
 
 # Historical checklist (preserved; see M5 for current status)
