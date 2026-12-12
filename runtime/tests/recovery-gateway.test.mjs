@@ -7,6 +7,7 @@ import {getCapability,listCapabilities} from '../dist/nexus.js';
 import {OfflineGateway} from '../dist/ai-gateway.js';
 import {runGoal} from '../dist/orchestrator.js';
 import {GoalJournal} from '../dist/checkpoint.js';
+import {parseGoal} from '../dist/goal-contract.js';
 const task=(id='a',patch={})=>({id,space:'s',intent:'build',revision:1,command:'echo',input:'hello',deps:[],priority:0,timeoutMs:500,...patch});
 const goal=(tasks=[task()])=>({goalId:'g',sessionId:'ss',space:'s',tasks});
 const host=(patch={})=>({principal:'worker',space:'s',rules:['echo','skill.read','knowledge.search','ai.mock'].map(command=>({principal:'worker',space:'s',command,effect:'ALLOW'})),permissionRevision:'p1',skills:[],capacity:1,aiBudget:100,...patch});
@@ -39,7 +40,7 @@ test('filesystem readback survives adapter recreation (single process fixture)',
 
 test('orchestrator reconciles an interrupted pure task only after trusted verification',async()=>{
  const p=memoryPort(),g=goal([task()]);
- const journal=await GoalJournal.open(p,g,{principal:'worker',space:'s',permissionRevision:'p1'});
+ const journal=await GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'});
  await journal.begin(['a']);
  assert.deepEqual(p.row.pending,['a']);
  const {reconcilePendingGoal}=await import('../dist/orchestrator.js');
