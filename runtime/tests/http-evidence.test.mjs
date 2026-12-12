@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createLocalServer} from '../server/local.mjs';
+import {assessEvidence} from '../dist/answer-evidence.js';
+const text='Checkpoint preserves verified state.';
+const hit={id:'d1',revision:1,sha256:createHash('sha256').update(text).digest('hex'),sourceUri:'https://example.com/d1',text,score:1};
+test('search matches alone never authorize factual answer',async()=>assert.equal((await assessEvidence({status:'FOUND',hits:[hit]},null)).status,'CANDIDATES_ONLY'));
+test('literal quotation is verified against source bytes',async()=>assert.equal((await assessEvidence({status:'FOUND',hits:[hit]},{id:'d1',revision:1,sha256:hit.sha256,quote:'verified state'})).status,'QUOTE_MATCH'));
+test('unmatched quotation abstains',async()=>assert.equal((await assessEvidence({status:'FOUND',hits:[hit]},{id:'d1',revision:1,sha256:hit.sha256,quote:'price of AI'})).status,'ABSTAIN'));
+test('tampered hash abstains',async()=>assert.equal((await assessEvidence({status:'FOUND',hits:[{...hit,text:'altered'}]},null)).status,'ABSTAIN'));
+test('no hits abstains',async()=>assert.equal((await assessEvidence({status:'ABSTAIN',hits:[]},null)).status,'ABSTAIN'));
+test('wrong revision abstains',async()=>assert.equal((await assessEvidence({status:'FOUND',hits:[hit]},{id:'d1',revision:2,sha256:hit.sha256,quote:'verified state'})).status,'ABSTAIN'));
+async function withServer(fn){const s=await createLocalServer({port:0});try{await fn(s);}finally{await s.close();}}
+const call=(s,body,headers={})=>fetch(s.url+'/api/chat',{method:'POST',headers:{authorization:'Bearer '+s.token,'content-type':'application/json',origin:s.url,...headers},body:JSON.stringify(body)});
+test('local HTTP UI served with strict CSP',()=>withServer(async s=>{const r=await fetch(s.url);assert.equal(r.status,200);assert.match(r.headers.get('content-security-policy'),/default-src 'none'/);assert.match(await r.text(),/WARIS/);}));
+test('missing or invalid bearer denied',()=>withServer(async s=>{assert.equal((await call(s,{mode:'echo',message:'hi'},{authorization:'Bearer wrong'})).status,401);}));
+test('cross origin request denied',()=>withServer(async s=>{assert.equal((await call(s,{mode:'echo',message:'hi'},{origin:'https://evil.example'})).status,403);}));
+test('echo through authenticated orchestrator',()=>withServer(async s=>{const r=await call(s,{mode:'echo',message:'สวัสดี'});assert.equal(r.status,200);const b=await r.json();assert.equal(b.status,'EXECUTED');assert.equal(b.text,'สวัสดี');assert.equal(b.mode,'OFFLINE');}));
+test('search returns evidence only not generated answer',()=>withServer(async s=>{const r=await call(s,{mode:'search',message:'checkpoint'});assert.equal(r.status,200);const b=await r.json();assert.equal(b.status,'CANDIDATES_ONLY');assert.ok(b.hits.length);assert.equal(b.answer,undefined);}));
+test('unknown query abstains',()=>withServer(async s=>{const r=await call(s,{mode:'search',message:'marsplanetunknown'});assert.equal((await r.json()).status,'ABSTAIN');}));
+test('caller cannot select principal or commands',()=>withServer(async s=>{assert.equal((await call(s,{mode:'echo',message:'hi',principal:'admin'})).status,400);assert.equal((await call(s,{mode:'shell',message:'hi'})).status,400);}));
+test('oversize payload rejected',()=>withServer(async s=>{assert.equal((await call(s,{mode:'echo',message:'x'.repeat(20000)})).status,413);}));
+test('non JSON rejected',()=>withServer(async s=>{assert.equal((await call(s,{mode:'echo',message:'hi'},{'content-type':'text/plain'})).status,415);}));
