@@ -1,3 +1,4 @@
+import {createLocalAIChat} from './live-ai.mjs';
 import {createServer} from 'node:http';
 import {randomBytes, timingSafeEqual, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -131,4 +132,4 @@ export async function createLocalServer({port=0,memoryAccess=null,planningAccess
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});url='http://127.0.0.1:'+server.address().port;
   return {url,token,close:()=>new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()))};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const s=await createLocalServer({port:8787});console.log('Local fixture only: '+s.url+'\nOne-hour local access token: '+s.token);}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const s=await createLocalServer({port:8787,aiAccess:process.env.OPENAI_API_KEY?createLocalAIChat(process.env.OPENAI_API_KEY):null});console.log('Local WARIS Chat: '+s.url+'\nAI mode: '+(process.env.OPENAI_API_KEY?'ENABLED':'DISABLED (set OPENAI_API_KEY on server)')+'\nOne-hour local access token: '+s.token);}
