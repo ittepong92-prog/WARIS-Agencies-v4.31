@@ -46,6 +46,10 @@ export class GoalJournal {
       let saved:boolean;
       try{saved=await this.port.compareAndSet(this.key,this.row.version,next);}catch{this.blocked=true;throw Error('checkpoint write uncertain; reconcile before retry');}
       if(saved!==true){this.blocked=true;throw Error('checkpoint revision conflict');}
+      try{
+        const raw=await this.port.load(this.key);
+        if(!plainDataRecord(raw)||Object.keys(raw).length!==4||raw.version!==next.version||raw.binding!==next.binding||!idList(raw.done)||!idList(raw.pending)||JSON.stringify(raw.done)!==JSON.stringify(next.done)||JSON.stringify(raw.pending)!==JSON.stringify(next.pending))throw Error();
+      }catch{this.blocked=true;throw Error('checkpoint readback uncertain; reconcile before retry');}
       this.row=next;
     }finally{this.busy=false;}
   }
@@ -86,7 +90,8 @@ export async function reservePreview(port:CheckpointPort,action:unknown,context:
     if(raw!==null)return reservationResult(matchesReservation(raw,binding)?'ALREADY_RESERVED':'HOLD');
     const row=Object.freeze({version:1,binding,done:Object.freeze([] as string[]),pending:Object.freeze(['reserved'])});
     // Lost response or conflict: HOLD; never retry within this operation.
-    return reservationResult(await port.compareAndSet(key,0,row)===true?'RESERVED_OFFLINE':'HOLD');
+    if(await port.compareAndSet(key,0,row)!==true)return reservationResult('HOLD');
+    return reservationResult(matchesReservation(await port.load(key),binding)?'RESERVED_OFFLINE':'HOLD');
   }catch{return reservationResult('HOLD');}
 }
 export async function inspectPreviewReservation(port:CheckpointPort,action:unknown,context:unknown,now:number){
