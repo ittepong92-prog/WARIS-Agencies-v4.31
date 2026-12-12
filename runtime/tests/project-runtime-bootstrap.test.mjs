@@ -56,7 +56,8 @@ test('owner identity is mandatory and scopes all adapters to the configured owne
  assert.equal(missingOwner.githubAccess,null);
  assert.equal(missingOwner.planningAccess,null);
  const scoped=createProjectRuntime(base,transport);
- await assert.rejects(scoped.memoryAccess.dependencies.verify('owner-token'),/owner identity required/);
+ await assert.rejects(scoped.memoryAccess.dependencies.readSession('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc',base.WARIS_PROJECT_SPACE),/owner scope required/);
+ await assert.rejects(scoped.memoryAccess.dependencies.readSession(base.WARIS_OWNER_USER_ID,'cccccccc-cccc-4ccc-8ccc-cccccccccccc','another-space'),/owner scope required/);
 });
 test('rejects unexpected GitHub repository and invalid Supabase URL before any network call',()=>{
  const wrongRepo=createProjectRuntime({...base,WARIS_GITHUB_REPOSITORY:'owner/other'},transport);
