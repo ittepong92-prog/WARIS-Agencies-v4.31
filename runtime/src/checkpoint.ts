@@ -29,8 +29,18 @@ export class GoalJournal {
     const binding=await digest(JSON.stringify([scope.space,scope.principal,scope.permissionRevision,goal]));
     const raw=await port.load(key).catch(()=>{throw Error('checkpoint read unavailable');});
     const row=raw===null?Object.freeze({version:0,binding,done:Object.freeze([] as string[]),pending:Object.freeze([] as string[])}):validate(raw,binding,goal.tasks);
-    // A pending batch is an interrupted operation, not proof of completion or failure.
-    // Reopen it for explicit evidence-based reconciliation; never replay it automatically.
+    if(row.pending.length)throw Error('checkpoint pending reconciliation');
+    return new GoalJournal(port,key,row,dependencies);
+  }
+  static async reopenPending(port:CheckpointPort,goal:Goal,scope:Scope){
+    if(goal.tasks.some(t=>t.command!=='echo'))throw Error('checkpoint supports pure echo only');
+    const key=JSON.stringify([scope.space,scope.principal,goal.sessionId,goal.goalId]);
+    const dependencies=new Map(goal.tasks.map(t=>[t.id,Object.freeze([...t.deps])]));
+    const binding=await digest(JSON.stringify([scope.space,scope.principal,scope.permissionRevision,goal]));
+    const raw=await port.load(key).catch(()=>{throw Error('checkpoint read unavailable');});
+    if(raw===null)throw Error('checkpoint pending state absent');
+    const row=validate(raw,binding,goal.tasks);
+    if(!row.pending.length)throw Error('checkpoint has no pending reconciliation');
     return new GoalJournal(port,key,row,dependencies);
   }
   get done(){return this.row.done;}
