@@ -5,14 +5,15 @@ import {pathToFileURL} from 'node:url';
 import {runAuthenticatedGoal} from '../dist/identity.js';
 import {assessEvidence} from '../dist/answer-evidence.js';
 import {proposeLocalIntent} from '../dist/pm.js';
-import {hashText} from '../dist/knowledge.js';
+import {hashText,KnowledgeIndex,candidateBinding,correctionBinding} from '../dist/knowledge.js';
+import {actionRisk} from '../dist/aegis.js';
 const MAX_BYTES=8192;
 const principal='local-fixture',space='local-demo',sessionId='local-session';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
 function reply(res,status,body,type='application/json; charset=utf-8'){res.writeHead(status,{...headers,'content-type':type});res.end(type.startsWith('application/json')?JSON.stringify(body):body);}
 function equal(a,b){if(typeof a!=='string')return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);}
 async function readBody(req){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size<=MAX_BYTES)chunks.push(c);}return size>MAX_BYTES?null:Buffer.concat(chunks).toString('utf8');}
-function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search','guide','quote'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
+function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search','guide','quote','memory','correction','status'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
 async function fixtureRows(){
   const examples=[['checkpoint-demo','Checkpoint preserves verified state. Recovery checks the current revision before replay.'],['recovery-th-demo','การกู้คืนงานต้องตรวจสถานะก่อนลองใหม่']];
   return Promise.all(examples.map(async([id,text])=>({id,space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture/'+id,validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]})));
@@ -20,6 +21,9 @@ async function fixtureRows(){
 export async function createLocalServer({port=0}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
   const knowledge=await fixtureRows();const staticFiles=new Map(await Promise.all([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(async ([p,f,t])=>[p,{body:await readFile(new URL('./'+f,import.meta.url)),type:t+'; charset=utf-8'}])));
+  const memoryScope={space,principal,permissionRevision:'local1'};
+  const memoryIndex=await KnowledgeIndex.build(knowledge,memoryScope,'demo');
+  const history=[]; // bounded, ephemeral, no messages or output bodies
   let url='';let active=false;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
     try{
@@ -37,11 +41,31 @@ export async function createLocalServer({port=0}={}){
         let v;try{v=JSON.parse(raw);}catch{reply(res,400,{error:'invalid JSON'});return;}
         if(!valid(v)){reply(res,400,{error:'invalid request'});return;}
         if(v.mode==='guide'){reply(res,200,{environment:'OFFLINE',...proposeLocalIntent(v.message)});return;}
+        if(v.mode==='status'){
+          if(v.message!=='status'){reply(res,400,{error:'invalid status request'});return;}
+          reply(res,200,{mode:'OFFLINE',status:'TASK_HISTORY',tasks:history});return;
+        }
+        if(v.mode==='memory'||v.mode==='correction'){
+          const split=v.message.indexOf('\n');
+          const ref=v.mode==='correction'&&split>=0?v.message.slice(0,split):v.message;
+          const m=/^([A-Za-z0-9_.:-]{1,128})@([1-9][0-9]{0,9})$/.exec(ref);
+          const record=m?memoryIndex.exact(m[1],Number(m[2]),Date.now()):null;
+          if(!record){reply(res,200,{mode:'OFFLINE',status:'ABSTAIN',hits:[],reason:'memory unavailable'});return;}
+          if(v.mode==='memory'){reply(res,200,{mode:'OFFLINE',status:'MEMORY_VIEW',record,mayWrite:false});return;}
+          const replacement=split>=0?v.message.slice(split+1):'';
+          if(!replacement.trim()){reply(res,400,{error:'replacement required'});return;}
+          const old=knowledge.find(r=>r.id===record.id&&r.revision===record.revision);
+          const next={...old,text:replacement,sha256:await hashText(replacement),revision:record.revision+1,status:'DRAFT',evidenceState:'UNKNOWN'};
+          const previousBinding=await correctionBinding(old,memoryScope),binding=await candidateBinding(next,memoryScope,'USER',false);
+          if(!previousBinding||!binding||Math.floor(Date.now()/1000)>=expires){reply(res,200,{mode:'OFFLINE',status:'ABSTAIN',hits:[],reason:'memory unavailable'});return;}
+          reply(res,200,{mode:'OFFLINE',status:'CORRECTION_PREVIEW',id:record.id,expectedRevision:record.revision,nextRevision:next.revision,text:replacement,previousBinding,candidateBinding:binding,risk:actionRisk('memory.correct'),approval:'REQUIRED',persisted:false,mayExecute:false});return;
+        }
         const command=v.mode==='echo'?'echo':'knowledge.search';const id=randomUUID();
         const rules=[{principal,space,command,resource:command==='echo'?'task:'+id:'knowledge:demo',revision:1,effect:'ALLOW'}];
         const d={verify:async c=>equal(c,token)?{iss:'local',aud:'waris-demo',sub:principal,sid:sessionId,exp:expires}:null,readSession:async(p,s,t)=>p===principal&&s===sessionId&&t===space?{principal,space,sessionId,active:true,permissionRevision:'local1',rules}:null,issuer:'local',audience:'waris-demo',now:()=>Math.floor(Date.now()/1000),skills:[],capacity:1,aiBudget:0,knowledge};
         const goal={goalId:randomUUID(),sessionId,space,tasks:[{id,space,intent:'demo',revision:1,command,input:v.mode==='echo'?v.message:JSON.stringify({collection:'demo',query:v.message,k:3,maxUnits:4096}),deps:[],priority:0,timeoutMs:1000}]};
         const result=await runAuthenticatedGoal(token,goal,d);const task=result.tasks[0];
+        if(task){history.push({taskId:task.id,command,state:task.state,evidenceClass:'OFFLINE_INTERNAL',acceptance:'UNVERIFIED'});if(history.length>20)history.shift();}
         if(task?.state!=='VERIFIED'){reply(res,200,{mode:'OFFLINE',status:'ABSTAIN',hits:[]});return;}
         if(v.mode==='echo'){reply(res,200,{mode:'OFFLINE',status:'EXECUTED',text:task.output});return;}
         const retrieved=JSON.parse(task.output);

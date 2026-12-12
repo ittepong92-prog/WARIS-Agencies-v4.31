@@ -20,3 +20,10 @@ Base: 15638a159580d1ff6c1ccd6c81f0fcbeaab4c015. Existing M5 tasks and all live g
 - All three remain VALIDATING in M4; do not promote or auto-enable. Review based on exact stored M4 source records and observed local regression, not a fresh Notion version verification.
 
 Efficiency decision: keep candidate search and exact quote verification distinct. Reuse validated hit in same authenticated request rather than hash the entire hit set again. No new package or external provider. Do not tune BM25 based on the tiny pilot.
+
+## P1.14B | Local memory review and task history (R08/R17/R18)
+Base: c25eb931b64b8e939c71d0d3537269d824444178. Preserve previous open tasks.
+- Slice A: exact authorized memory view and non-admitted correction preview using current revision, source hash and existing candidate/previous bindings. Missing approval stays HOLD; no persistence or authority. Reject stale/unknown IDs and caller-injected policy.
+- Slice B: bounded session-local history from actual authenticated orchestrator receipts, no input/output text, no external verification claim; read-only status, no synthetic task completion.
+- UI: reuse chat controls for memory view, correction request and status; clear display explicitly does not delete server state. No browser acceptance claim.
+- Verify: focused HTTP tests, strict TypeScript, full regression and JS syntax, commit/readback and CI. Rollback: revert scoped patch; no schema change. Live permission enforcement, correction approval/CAS, dependency dashboard and browser E2E remain open.

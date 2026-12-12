@@ -22,3 +22,10 @@ Local result: strict build exit 0; focused 16/16; full 288/288, no skips. R14/R1
 - [ ] Strict build, full regression, source readback and CI; browser acceptance separate. No R07/R16 full closure without their remaining gates.
 
 Local acceptance: RED 3 failures for missing route/UI; Thai RED 1 failure for absent fixture; final 293/293, zero failed/skipped, strict build exit 0 and JS syntax checks pass. No browser execution proof. CI and M5 update pending at patch preparation.
+
+## P1.14B
+- [x] R08/R17: exact memory view and correction preview, no admission or persistence; stale/unauthorized inputs refused.
+- [x] R18: actual bounded internal receipt history; no payload, no external proof.
+- [ ] UI controls, strict build, focused RED/GREEN and regression, commit and CI. Browser acceptance separate.
+
+Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 7/7; regression 300/300, zero failures/skips. HTTP fixture only. CI/readback and M5 update pending. Browser and live correction/permissions/rollback remain open.

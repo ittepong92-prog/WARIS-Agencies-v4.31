@@ -53,6 +53,14 @@ export class KnowledgeIndex{
     }
     return new KnowledgeIndex(Object.freeze(docs),collection);
   }
+  // Exact view uses the same latest-revision, ACL, integrity and temporal gate as search.
+  exact(id:string,revision:number,now:number){
+    if(!token(id)||!int(revision,1,2147483647)||!epoch(now))return null;
+    const r=this.docs.find(d=>d.row.id===id&&d.row.revision===revision&&eligible(d.row,now))?.row;
+    if(!r)return null;
+    const {readers,space,collection,...visible}=r;
+    return Object.freeze(visible);
+  }
   search(q:KnowledgeQuery,now:number):Result{
     // Re-validate even typed callers. Excluded documents do not influence IDF or average length.
     const query=parseKnowledgeQuery(JSON.stringify(q));
