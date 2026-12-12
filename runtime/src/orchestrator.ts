@@ -91,3 +91,22 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
   const trace=Object.freeze(g.tasks.map((t,i)=>Object.freeze({goalId:g.goalId,sessionId:g.sessionId,taskId:t.id,revision:t.revision,role:routeSpecialist(t.command)?.role??null,mode:'OFFLINE' as const,evidenceClass:'OFFLINE_INTERNAL' as const,state:tasks[i]!.state})));
   return {goalId:g.goalId,sessionId:g.sessionId,space:g.space,trace,status:tasks.every(t=>t.state==='VERIFIED')?(g.schemaVersion===2?'EXECUTED':'VERIFIED'):tasks.some(t=>t.state==='FAILED')?'FAILED':'BLOCKED',...(g.schemaVersion===2?{acceptance:'PENDING' as const}:{}),tasks,batches,metrics,...(journal?{recovered}:{})};
 }
+
+
+export async function reconcilePendingGoal(input:unknown,host:Host,verifyPending:(tasks:readonly Task[])=>Promise<ReadonlySet<string>>){
+  if(!host.checkpoint)throw Error('checkpoint unavailable');
+  const g=parseGoal(input,host.space);
+  if(g.tasks.some(t=>t.command!=='echo'))throw Error('checkpoint reconciliation supports pure echo only');
+  indexSkills(host);
+  const journal=await GoalJournal.reopenPending(host.checkpoint,g,host);
+  const pending=g.tasks.filter(t=>journal.pending.includes(t.id));
+  const completed=g.tasks.filter(t=>journal.done.includes(t.id));
+  if(!pending.length||pending.length!==journal.pending.length)throw Error('checkpoint pending task mismatch');
+  if([...completed,...pending].some(t=>decide(t,host)!=='ALLOW'))throw Error('checkpoint permission changed');
+  if(pending.some(t=>t.deps.some(dep=>!journal.done.includes(dep))))throw Error('checkpoint dependency unresolved');
+  let verifiedIds:ReadonlySet<string>;
+  try{verifiedIds=await verifyPending(Object.freeze([...pending]));}catch{throw Error('checkpoint evidence unavailable');}
+  if(!(verifiedIds instanceof Set)||verifiedIds.size!==pending.length||pending.some(t=>!verifiedIds.has(t.id)))throw Error('checkpoint evidence incomplete');
+  await journal.finish(pending.map(t=>t.id));
+  return Object.freeze({goalId:g.goalId,sessionId:g.sessionId,done:journal.done,pending:journal.pending,status:'RECONCILED' as const});
+}
