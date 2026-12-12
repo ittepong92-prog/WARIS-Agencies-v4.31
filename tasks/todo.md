@@ -129,3 +129,12 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 - Runtime CI run 48936198269: 363/363 pass, 0 fail, 0 skipped; PostgreSQL job SUCCESS. URL: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48936198269
 - Commits: `beed37b` RED regression; `9755c20` explicit recovery API; `47f86f5` recovery regression test. Branch HEAD at verification: `47f86f561f0f5bdd126f1a84f8a2fe6ebb184b23`.
 - Scope limitation: this fixes journal-level restart/reconciliation for pure echo goals only. It does not prove durable production storage, external tool recovery, or full Orchestrator/UI end-to-end behavior. Caller must independently verify a pending task's outcome before passing its ID to `finish()`; uncertain external effects remain HOLD and must not be replayed.
+
+## Execution checkpoint — GitHub read/recovery hardening (2026-12-12)
+- Branch candidate: b57aa20e555464525dffc05817273ef9ed6a01e1.
+- Runtime regression: 370/370 pass, 0 failed, 0 skipped; PostgreSQL CI job SUCCESS. Run: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48937482874
+- Added pending-reconciliation negative tests: incomplete evidence leaves the journal pending; changed permission revision prevents verifier invocation; non-pure commands are rejected before checkpoint writes.
+- GitHub commit reader now enforces response byte limit while streaming and cancels the reader on timeout/caller abort. Tests cover oversized streams and stalled response timeout.
+- Verified CI run 48937482874 on exact candidate SHA b57aa20e555464525dffc05817273ef9ed6a01e1. Earlier intermediate CI failures were corrected; do not treat those failed runs as candidate acceptance.
+- This is offline/code-level evidence only. Live GitHub adapter, Supabase owner memory, provider budget/receipt and O1 remain unverified/HOLD as above. No M5 status promotion.
+- Next: wire exact GitHub read through the existing authorized orchestration/evidence path with focused tests; then strengthen live adapter integration. Browser/UI acceptance is deferred per current user instruction.
