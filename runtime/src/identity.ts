@@ -129,3 +129,26 @@ export async function planAndRunAuthenticatedGoal(credential:string,space:string
   const execution=await runAuthenticatedGoal(credential,inputGoal,d);
   return {status:'EXECUTED' as const,receipt:plan.receipt,execution};
 }
+
+import type {GitHubCommitReceipt} from './github-read.js';
+export async function readAuthenticatedGitHubCommit(credential:string,space:string,sha:string,d:IdentityDependencies,read:(sha:string,signal:AbortSignal)=>Promise<GitHubCommitReceipt>){
+ const claims=await authenticate(credential,d);
+ if(!token(space)||typeof sha!=='string'||!/^[a-f0-9]{40}$/.test(sha))throw Error('invalid commit request');
+ const current=async()=>{
+  const before=d.now();if(!seconds(before)||before>=claims.expires)throw Error('session unavailable');
+  const s=parseSession(await d.readSession(claims.principal,claims.sessionId,space),claims,space);
+  const after=d.now();if(!seconds(after)||after<before||after>=claims.expires)throw Error('session unavailable');
+  const rules=s.rules.filter(r=>r.principal===claims.principal&&r.space===space&&r.command==='github.read'&&r.resource==='commit:'+sha&&r.revision===1);
+  if(!rules.length||rules.some(r=>r.effect!=='ALLOW'))throw Error('commit unavailable');
+  return s;
+ };
+ const initial=await current();
+ const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+ try{
+  const receipt=await Promise.race([Promise.resolve().then(()=>read(sha,controller.signal)),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('GitHub read timeout'));},5000);})]);
+  const final=await current();
+  if(final.permissionRevision!==initial.permissionRevision||JSON.stringify(final.rules)!==JSON.stringify(initial.rules))throw Error('session changed');
+  if(!plainDataRecord(receipt)||receipt.sha!==sha||typeof receipt.message!=='string'||!receipt.message.trim()||receipt.message.length>16384||typeof receipt.url!=='string'||!/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/commit\/[a-f0-9]{40}$/.test(receipt.url)||!receipt.url.endsWith('/'+sha))throw Error('invalid GitHub receipt');
+  return Object.freeze({sha,message:receipt.message,url:receipt.url});
+ }finally{if(timer!==undefined)clearTimeout(timer);}
+}
