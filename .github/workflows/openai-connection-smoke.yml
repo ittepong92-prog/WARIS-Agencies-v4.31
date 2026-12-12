@@ -23,3 +23,16 @@ jobs:
           status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models)
           echo "OPENAI_HTTP_STATUS=$status"
           test "$status" = 200
+      - name: Verify one real AI response
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          status=$(curl --silent --show-error --max-time 45 --output "$response" --write-out '%{http_code}' --header "Authorization: Bearer $OPENAI_API_KEY" --header 'Content-Type: application/json' --data '{"model":"gpt-4.1-mini","input":"Reply with exactly WARIS_OK","max_output_tokens":16,"store":false}' https://api.openai.com/v1/responses)
+          echo "RESPONSE_HTTP_STATUS=$status"
+          test "$status" = 200
+          jq -e '{id,model,status,usage,text:[.output[]? | .content[]? | select(.type=="output_text") | .text]}' "$response"
+          jq -e '.status == "completed" and any(.output[]?.content[]?; .type == "output_text" and .text == "WARIS_OK")' "$response" >/dev/null
