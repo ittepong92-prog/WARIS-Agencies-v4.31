@@ -124,6 +124,8 @@ export async function planAndRunAuthenticatedGoal(credential:string,space:string
   if(plan.status!=='PROPOSED')return plan;
   // Until live tool approval and recovery are integrated, only pure echo is executable here.
   if(plan.goal.tasks.some(t=>t.command!=='echo'))return {status:'HOLD' as const,reason:'live tool execution not enabled'};
-  const execution=await runAuthenticatedGoal(credential,plan.goal,d);
+  const g=plan.goal;
+  const inputGoal=g.schemaVersion===1?{goalId:g.goalId,sessionId:g.sessionId,space:g.space,tasks:g.tasks}:g;
+  const execution=await runAuthenticatedGoal(credential,inputGoal,d);
   return {status:'EXECUTED' as const,receipt:plan.receipt,execution};
 }
