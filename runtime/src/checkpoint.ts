@@ -29,10 +29,12 @@ export class GoalJournal {
     const binding=await digest(JSON.stringify([scope.space,scope.principal,scope.permissionRevision,goal]));
     const raw=await port.load(key).catch(()=>{throw Error('checkpoint read unavailable');});
     const row=raw===null?Object.freeze({version:0,binding,done:Object.freeze([] as string[]),pending:Object.freeze([] as string[])}):validate(raw,binding,goal.tasks);
-    if(row.pending.length)throw Error('checkpoint pending reconciliation');
+    // A pending batch is an interrupted operation, not proof of completion or failure.
+    // Reopen it for explicit evidence-based reconciliation; never replay it automatically.
     return new GoalJournal(port,key,row,dependencies);
   }
   get done(){return this.row.done;}
+  get pending(){return this.row.pending;}
   private assertWritable(){
     if(this.blocked)throw Error("checkpoint requires reconciliation");
     if(this.busy)throw Error("checkpoint write in progress");
