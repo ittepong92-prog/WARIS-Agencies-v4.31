@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes, timingSafeEqual, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {runAuthenticatedGoal,readAuthenticatedMemory} from '../dist/identity.js';
+import {runAuthenticatedGoal,readAuthenticatedMemory,planAuthenticatedGoal} from '../dist/identity.js';
 import {assessEvidence} from '../dist/answer-evidence.js';
 import {proposeLocalIntent} from '../dist/pm.js';
 import {hashText,KnowledgeIndex,candidateBinding,correctionBinding} from '../dist/knowledge.js';
@@ -18,7 +18,7 @@ async function fixtureRows(){
   const examples=[['checkpoint-demo','Checkpoint preserves verified state. Recovery checks the current revision before replay.'],['recovery-th-demo','การกู้คืนงานต้องตรวจสถานะก่อนลองใหม่']];
   return Promise.all(examples.map(async([id,text])=>({id,space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture/'+id,validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]})));
 }
-export async function createLocalServer({port=0,memoryAccess=null}={}){
+export async function createLocalServer({port=0,memoryAccess=null,planningAccess=null}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
   const knowledge=await fixtureRows();const staticFiles=new Map(await Promise.all([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(async ([p,f,t])=>[p,{body:await readFile(new URL('./'+f,import.meta.url)),type:t+'; charset=utf-8'}])));
   const memoryScope={space,principal,permissionRevision:'local1'};
@@ -29,7 +29,7 @@ export async function createLocalServer({port=0,memoryAccess=null}={}){
     try{
       if(req.headers.host!==new URL(url).host){reply(res,403,{error:'invalid host'});return;}
       if(req.method==='GET'&&staticFiles.has(req.url)){const f=staticFiles.get(req.url);reply(res,200,f.body,f.type);return;}
-      if(!['/api/chat','/api/project-memory'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
+      if(!['/api/chat','/api/project-memory','/api/project-plan'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
       if(req.headers.origin!==url){reply(res,403,{error:'origin denied'});return;}
       if(req.url==='/api/chat'&&(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires)){reply(res,401,{error:'authentication required'});return;}
       if(req.headers['content-type']!=='application/json'){reply(res,415,{error:'JSON required'});return;}
@@ -39,6 +39,14 @@ export async function createLocalServer({port=0,memoryAccess=null}={}){
       try{
         const raw=await readBody(req);if(raw===null){reply(res,413,{error:'payload too large'});return;}
         let v;try{v=JSON.parse(raw);}catch{reply(res,400,{error:'invalid JSON'});return;}
+        if(req.url==='/api/project-plan'){
+          if(!planningAccess){reply(res,503,{error:'project planning not configured'});return;}
+          const auth=req.headers.authorization;
+          if(typeof auth!=='string'||!auth.startsWith('Bearer ')||equal(auth,'Bearer '+token)){reply(res,401,{error:'project credential required'});return;}
+          if(!v||typeof v!=='object'||Object.keys(v).length!==2||v.mode!=='project-plan'||typeof v.message!=='string'||!v.message.trim()||v.message.length>1024){reply(res,400,{error:'invalid planning request'});return;}
+          try{const plan=await planAuthenticatedGoal(auth.slice(7),planningAccess.space,v.message,planningAccess.dependencies,planningAccess.gateway,planningAccess.maxOutputTokens);reply(res,200,{mode:'PROJECT_PLAN',...plan,mayExecute:false});}
+          catch{reply(res,403,{error:'project planning unavailable'});}return;
+        }
         if(req.url==='/api/project-memory'){
           if(!memoryAccess){reply(res,503,{error:'project memory not configured'});return;}
           const auth=req.headers.authorization;
