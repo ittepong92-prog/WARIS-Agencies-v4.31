@@ -10,7 +10,8 @@ export function createGitHubCommitReader(repository:string,credential:string,tra
   const controller=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined;
   let onAbort:(()=>void)|undefined;
-  const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('GitHub read timeout'));},timeoutMs);});
+  let timedOut=false;
+  const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{timedOut=true;controller.abort();reject(Error('GitHub read timeout'));},timeoutMs);});
   const cancelled=new Promise<never>((_,reject)=>{onAbort=()=>{controller.abort();reject(Error('GitHub read cancelled'));};callerSignal.addEventListener('abort',onAbort,{once:true});});
   const request=(async()=>{
    try{
@@ -22,7 +23,7 @@ export function createGitHubCommitReader(repository:string,credential:string,tra
     if(!plainDataRecord(raw)||raw.sha!==sha||!plainDataRecord(raw.commit)||typeof raw.commit.message!=='string'||!raw.commit.message.trim()||raw.commit.message.length>16384)throw Error();
     return Object.freeze({sha,message:raw.commit.message,url:'https://github.com/'+repository+'/commit/'+sha});
    }catch(error){
-    if(error instanceof Error&&error.message==='GitHub read timeout')throw error;
+    if(timedOut)throw Error('GitHub read timeout');
     if(controller.signal.aborted)throw Error('GitHub read cancelled');
     throw Error('GitHub read unavailable');
    }
