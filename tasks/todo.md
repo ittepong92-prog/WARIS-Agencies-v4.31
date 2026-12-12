@@ -69,3 +69,14 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 - False-success correction: `planAndRunAuthenticatedGoal` now returns `HOLD` unless every orchestrator task is `VERIFIED`; added a session-policy-change regression test proving a blocked task is not reported as executed.
 - Latest verified code candidate: `6442e83b99a6421933c44db0c5c00f4ef50d0773`. CI run 49: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48928918240 — Runtime SUCCESS, 332/332 tests, 0 failures, 0 skipped; PostgreSQL SUCCESS. Runtime tests are offline/test-fixture integration; no live provider call, quota, M5 read, or deployed server was exercised.
 - Branch remains development-only. O1 is NOT ACCEPTED. G0/S1 live configuration and independent reviewer remain outstanding.
+
+## Latest verified increment — 2026-12-12 (S1 adapter hardening)
+- Supabase runtime and memory adapter now use Web APIs for base64url decoding and SHA-256 permission revision; Node-only Buffer/createHash dependencies removed from runtime path.
+- Memory table access narrowed to explicit authenticated SELECT columns; public RLS views remain the read boundary.
+- UI copy now explicitly states that Offline examples are not AI output and clearing the visible chat does not delete persistent database records.
+- Corrected the psql stop-on-error directive in the isolated P1 memory authorization test.
+- Commits: `91930b686361023218bafa3ebb0d7029fc62e65b`, `d1ca97467a49d364742be3de78dd3c05c729fbca`, `cd9f9f5b545d830a6f34677ebf31135ed9dc9455`, `111a3fd1bec7d933f3b540ba08d305eceada5a7c`, `5e371a446eae9925790f4cea483ec54a5b08f17f`.
+- Final CI run 48931792492: SUCCESS. Runtime: 355/355 tests, 0 failures, 0 skipped; strict TypeScript compile passed. PostgreSQL: 39 foundation assertions, 8 checkpoint assertions, and P1 project/session/unmapped/write-denial authorization test passed; exit code 0.
+- This closes the current offline adapter/SQL/UI increment only. It does not close live S1, S2 or S3: G0 still requires verified account/tenant, live Supabase runtime identity/session, scoped memory credential, approved provider quota/cost ceiling and trusted host configuration. No live memory read, live model call, or real GitHub tool call is claimed. O1 remains NOT ACCEPTED.
+- Next executable step: obtain/verify the G0 host configuration and permissions; until then, keep live integrations fail-closed and continue only offline code/tests that do not presume credentials or quota.
+
