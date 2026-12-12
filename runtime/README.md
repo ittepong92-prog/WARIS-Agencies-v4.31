@@ -10,7 +10,7 @@ The existing `runtime/server/index.html`, `style.css`, and `app.js` now provide 
 **Manual start (after TypeScript runtime build succeeds):**
 1. Use a supported Node.js version and compile `runtime` with the repository's `tsc -p tsconfig.json` build step.
 2. Set `OPENAI_API_KEY` securely **in the server process environment** (never in a frontend file, URL, commit, or chat message).
-3. Run `node server/local.mjs` inside `runtime`, and open the printed loopback URL on that computer. The generated local access token is printed to the terminal, expires in one hour, and belongs in the private access field.
+3. Copy `.env.example` to `.env`, fill only the server-side values you have verified, then run `node --env-file=.env server/local.mjs` inside `runtime` (Node.js 20.6+). Alternatively, export the variables in the server process environment. Open the printed loopback URL on that computer. The generated local access token is printed to the terminal, expires in one hour, and belongs in the private access field.
 4. Select **สนทนา AI จริง**. This mode calls OpenAI Responses API with `store:false`, model `gpt-4.1-mini`, bounded output, and the recent in-process conversation. It is **not** the project planning/permission gateway, has no GitHub tool access, and does not write to Supabase/M5.
 5. **ล้างข้อความและบริบท AI** clears the server's ephemeral AI history when the authorized reset succeeds; the UI does not claim a successful server reset when the request fails.
 
