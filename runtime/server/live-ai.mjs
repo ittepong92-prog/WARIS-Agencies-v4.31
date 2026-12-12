@@ -18,7 +18,7 @@ export function createLocalAIChat(apiKey,transport=fetch,{timeoutMs=45000}={}){
    if(!response.ok)throw Error('provider HTTP failure');
    const data=await response.json();
    if(data?.status!=='completed'||typeof data.id!=='string'||!data.id||typeof data.model!=='string'||!Array.isArray(data.output))throw Error('invalid provider receipt');
-   const text=data.output.flatMap(item=>item?.type==='message'&&item?.role==='assistant'&&Array.isArray(item.content)?item.content:[]).filter(p=>p?.type==='output_text'&&typeof p.text==='string').map(p=>p.text).join('\\n').trim();
+   const text=data.output.flatMap(item=>item?.type==='message'&&item?.role==='assistant'&&Array.isArray(item.content)?item.content:[]).filter(p=>p?.type==='output_text'&&typeof p.text==='string').map(p=>p.text).join(String.fromCharCode(10)).trim();
    if(!text||text.length>8192)throw Error('invalid provider output');
    return {text,model:data.model,requestId:data.id};
   }finally{clearTimeout(timeout);}
