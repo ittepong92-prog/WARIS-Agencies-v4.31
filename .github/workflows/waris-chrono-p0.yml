@@ -2,8 +2,8 @@ name: WARIS CHRONO P0
 on:
   workflow_dispatch:
   push:
-    branches: ['main', 'feature/waris-v431-chrono']
-    paths: ['chrono/**', '.github/workflows/waris-chrono-p0.yml']
+    branches: ['main', 'feature/waris-v431-chrono', 'feature/waris-v431-p1']
+    paths: ['chrono/**', 'runtime/**', '.github/workflows/waris-chrono-p0.yml']
 permissions:
   contents: read
 jobs:
@@ -36,12 +36,37 @@ jobs:
           echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
           command -v psql
           psql --version
-          sha256sum chrono/migrations/*.sql chrono/tests/*.sql
+          sha256sum chrono/migrations/*.sql chrono/tests/*.sql chrono/drafts/p16_checkpoint_cas.sql
           for migration in chrono/migrations/*.sql; do
             psql -X -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
           done
           set +e
           psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p0.sql
+          status=$?
+          if [ "$status" -eq 0 ]; then
+            psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p16_checkpoint.sql
+            status=$?
+          fi
+          set -e
+          echo "TEST_EXIT_CODE=$status"
+          exit "$status"
+  runtime-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compile strict TypeScript and test offline core
+        working-directory: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
+          node --version
+          sha256sum src/*.ts tests/*.mjs tsconfig.json
+          npm exec --yes --package=typescript@5.8.3 -- tsc --version
+          npm exec --yes --package=typescript@5.8.3 -- tsc -p tsconfig.json
+          set +e
+          node --test tests/*.test.mjs
           status=$?
           set -e
           echo "TEST_EXIT_CODE=$status"
