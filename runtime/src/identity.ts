@@ -127,6 +127,7 @@ export async function planAndRunAuthenticatedGoal(credential:string,space:string
   const g=plan.goal;
   const inputGoal=g.schemaVersion===1?{goalId:g.goalId,sessionId:g.sessionId,space:g.space,tasks:g.tasks}:g;
   const execution=await runAuthenticatedGoal(credential,inputGoal,d);
+  if(!execution.tasks.length||!execution.tasks.every(t=>t.state==='VERIFIED'))return {status:'HOLD' as const,reason:'execution did not verify every task',receipt:plan.receipt,execution};
   return {status:'EXECUTED' as const,receipt:plan.receipt,execution};
 }
 

@@ -41,3 +41,11 @@ test('model receives goal contract and scope before dispatch',async()=>{
  const g=new LivePlanningGateway(async req=>{assert.equal(req.input,reserved);const p=JSON.parse(req.input);assert.equal(p.scope.space,'s');assert.equal(p.scope.sessionId,'ss');assert.deepEqual(p.scope.allowedCommands,['echo']);assert.equal(p.userRequest,'สวัสดี');assert.ok(p.instructions.includes('goalId'));return {model:'test',requestId:'r',inputTokens:1,outputTokens:1,output:JSON.stringify(goal)}},async req=>{reserved=req.input;return true},'test');
  assert.equal((await g.propose('สวัสดี',{space:'s',sessionId:'ss',allowedCommands:['echo']},64)).status,'PROPOSED');
 });
+
+test('partially blocked execution is never reported as executed',async()=>{
+ const {planAndRunAuthenticatedGoal}=await import('../dist/identity.js');
+ let reads=0;
+ const changing=deps({readSession:async()=>({...session,rules:++reads<=2?[rule]:[]})});
+ const result=await planAndRunAuthenticatedGoal('token','s','hello',changing,gateway(),64);
+ assert.equal(result.status,'HOLD');assert.equal(result.reason,'execution did not verify every task');assert.equal(result.execution.tasks[0].state,'BLOCKED');
+});
