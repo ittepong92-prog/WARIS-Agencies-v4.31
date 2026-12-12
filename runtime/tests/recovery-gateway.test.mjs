@@ -65,8 +65,8 @@ test('pending reconciliation refuses changed permission revision before verifier
  await assert.rejects(reconcilePendingGoal(g,host({checkpoint:p,permissionRevision:'p2'}),async()=>{verifierCalls++;return new Set(['a']);}),/checkpoint.*binding/);
  assert.equal(verifierCalls,0);assert.deepEqual(p.row.pending,['a']);
 });
-test('pending reconciliation rejects non-pure commands without changing checkpoint',async()=>{
+test('checkpoint storage refuses non-pure commands before writing pending state',async()=>{
  const p=memoryPort(),g=goal([task('a',{command:'skill.read',input:'SK01@1'})]);
- await assert.rejects((async()=>{const journal=await GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'});await journal.begin(['a']);const {reconcilePendingGoal}=await import('../dist/orchestrator.js');return reconcilePendingGoal(g,host({checkpoint:p}),async()=>new Set(['a']));})(),/pure echo only/);
- assert.deepEqual(p.row.pending,['a']);assert.deepEqual(p.row.done,[]);
+ await assert.rejects(GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'}),/checkpoint.*echo/);
+ assert.equal(p.row,null);assert.equal(p.writes,0);
 });
