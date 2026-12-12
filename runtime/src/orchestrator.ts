@@ -3,6 +3,7 @@ import {parseGoal} from './goal-contract.js';
 import {decide,type TrustedContext} from './aegis.js';
 import {compileSchedule,type State} from './pm.js';
 import {getCapability,runCommand} from './nexus.js';
+import {routeSpecialist} from './specialists.js';
 import {GoalJournal,type CheckpointPort} from './checkpoint.js';
 import {OfflineGateway} from './ai-gateway.js';
 import {SnapshotCache,ScopedSkillReader,type SkillLoader} from './chrono.js';
@@ -77,5 +78,6 @@ export async function runGoal(input:unknown,host:Host,batchGate?:(batch:readonly
     for(const r of results){states.set(r.id,r.state);receipts.set(r.id,r);}
   }
   const tasks=g.tasks.map(t=>receipts.get(t.id)??blocked(t,'dependency not verified'));
-  return {goalId:g.goalId,sessionId:g.sessionId,space:g.space,status:tasks.every(t=>t.state==='VERIFIED')?(g.schemaVersion===2?'EXECUTED':'VERIFIED'):tasks.some(t=>t.state==='FAILED')?'FAILED':'BLOCKED',...(g.schemaVersion===2?{acceptance:'PENDING' as const}:{}),tasks,batches,metrics,...(journal?{recovered}:{})};
+  const trace=Object.freeze(g.tasks.map((t,i)=>Object.freeze({goalId:g.goalId,sessionId:g.sessionId,taskId:t.id,revision:t.revision,role:routeSpecialist(t.command)?.role??null,mode:'OFFLINE' as const,evidenceClass:'OFFLINE_INTERNAL' as const,state:tasks[i]!.state})));
+  return {goalId:g.goalId,sessionId:g.sessionId,space:g.space,trace,status:tasks.every(t=>t.state==='VERIFIED')?(g.schemaVersion===2?'EXECUTED':'VERIFIED'):tasks.some(t=>t.state==='FAILED')?'FAILED':'BLOCKED',...(g.schemaVersion===2?{acceptance:'PENDING' as const}:{}),tasks,batches,metrics,...(journal?{recovered}:{})};
 }

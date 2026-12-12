@@ -13,7 +13,7 @@ export function checkSources(required:readonly Requirement[],sources:readonly So
   });
   return states.includes('CONFLICTED')?'CONFLICTED':states.includes('REFUTED')?'REFUTED':states.every(s=>s==='SUPPORTED')?'SUPPORTED':'UNKNOWN';
 }
-type ExpectedJob=Readonly<{name:string;kind:'node'|'sql';count:number}>;
+type ExpectedJob=Readonly<{name:string;kind:'node'|'sql';count:number;checkpointCount?:number}>;
 type ExpectedCI=Readonly<{sha:string;runId:number;jobs:readonly ExpectedJob[]}>;
 type Job=Readonly<{id:number;name:string;status:string;conclusion:string|null;log:string}>;
 type ObservedCI=Readonly<{sha:string;runId:number;conclusion:string|null;jobs:readonly Job[]}>;
@@ -31,8 +31,15 @@ function verifyJob(expected:ExpectedJob,actual:Job,stamp:string):Gate {
   if(exit===null)return 'UNVERIFIED';if(exit!==0)return 'FAIL';
   if(expected.kind==='sql'){
     const count=numberLine(lines,/^PASS: (\d+) assertions$/);
-    return count===null?'UNVERIFIED':count===expected.count?'PASS_CI_SCOPE':'FAIL';
+    if(count===null)return 'UNVERIFIED';
+    if(count!==expected.count)return 'FAIL';
+    const pattern=/^PASS: (\d+) checkpoint assertions$/;
+    if(expected.checkpointCount===undefined)return lines.some(l=>pattern.test(l))?'UNVERIFIED':'PASS_CI_SCOPE';
+    if(!Number.isSafeInteger(expected.checkpointCount)||expected.checkpointCount<1)return 'UNVERIFIED';
+    const checkpoints=numberLine(lines,pattern);
+    return checkpoints===null?'UNVERIFIED':checkpoints===expected.checkpointCount?'PASS_CI_SCOPE':'FAIL';
   }
+  if(expected.checkpointCount!==undefined)return 'UNVERIFIED';
   const nums=['tests','pass','fail','skipped','cancelled'].map(k=>numberLine(lines,new RegExp('^[ℹ#] '+k+' (\\d+)$')));
   if(nums.some(n=>n===null))return 'UNVERIFIED';
   return nums[0]===expected.count&&nums[1]===expected.count&&nums.slice(2).every(n=>n===0)?'PASS_CI_SCOPE':'FAIL';
