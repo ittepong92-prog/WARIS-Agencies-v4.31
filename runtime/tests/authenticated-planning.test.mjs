@@ -35,3 +35,9 @@ test('held plan never executes',async()=>{
  const result=await planAndRunAuthenticatedGoal('token','s','hello',deps({readSession:async()=>({...session,rules:[]})}),gateway(),64);
  assert.equal(result.status,'HOLD');assert.equal(result.execution,undefined);
 });
+
+test('model receives goal contract and scope before dispatch',async()=>{
+ let reserved;
+ const g=new LivePlanningGateway(async req=>{assert.equal(req.input,reserved);const p=JSON.parse(req.input);assert.equal(p.scope.space,'s');assert.equal(p.scope.sessionId,'ss');assert.deepEqual(p.scope.allowedCommands,['echo']);assert.equal(p.userRequest,'สวัสดี');assert.ok(p.instructions.includes('goalId'));return {model:'test',requestId:'r',inputTokens:1,outputTokens:1,output:JSON.stringify(goal)}},async req=>{reserved=req.input;return true},'test');
+ assert.equal((await g.propose('สวัสดี',{space:'s',sessionId:'ss',allowedCommands:['echo']},64)).status,'PROPOSED');
+});
