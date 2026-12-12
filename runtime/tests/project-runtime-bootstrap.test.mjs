@@ -6,6 +6,7 @@ const base={
  WARIS_SUPABASE_URL:'https://example.supabase.co',
  WARIS_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test_key_123456',
  WARIS_PROJECT_SPACE:'WARIS-Agencies-v4.31',
+ WARIS_OWNER_USER_ID:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
  WARIS_GITHUB_REPOSITORY:'ittepong92-prog/WARIS-Agencies-v4.31',
  WARIS_GITHUB_READ_TOKEN:'github_test_token_1234567890',
  WARIS_OPENAI_API_KEY:'openai_test_key_1234567890',
@@ -26,8 +27,10 @@ test('missing trusted environment keeps every live adapter disabled',()=>{
  assert.deepEqual(result.status,{supabase:'DISABLED',github:'DISABLED',planning:'DISABLED',execution:'DISABLED',providerCallsApproved:false});
 });
 test('Supabase scope alone enables only protected memory adapter; no model or GitHub',()=>{
- const result=createProjectRuntime({WARIS_SUPABASE_URL:base.WARIS_SUPABASE_URL,WARIS_SUPABASE_PUBLISHABLE_KEY:base.WARIS_SUPABASE_PUBLISHABLE_KEY,WARIS_PROJECT_SPACE:base.WARIS_PROJECT_SPACE},transport);
+ const result=createProjectRuntime({WARIS_SUPABASE_URL:base.WARIS_SUPABASE_URL,WARIS_SUPABASE_PUBLISHABLE_KEY:base.WARIS_SUPABASE_PUBLISHABLE_KEY,WARIS_PROJECT_SPACE:base.WARIS_PROJECT_SPACE,WARIS_OWNER_USER_ID:base.WARIS_OWNER_USER_ID},transport);
  assert.ok(result.memoryAccess);
+ assert.equal(result.memoryAccess.ownerUserId,base.WARIS_OWNER_USER_ID);
+ assert.equal(result.status.supabase,'OWNER_SCOPED');
  assert.equal(result.githubAccess,null);
  assert.equal(result.planningAccess,null);
  assert.equal(result.status.execution,'DISABLED');
@@ -46,6 +49,14 @@ test('provider remains disabled without explicit cost approval or complete prici
  assert.equal(noApproval.planningAccess,null);
  const noPricing=createProjectRuntime({...base,WARIS_OPENAI_OUTPUT_USD_PER_MILLION:''},transport);
  assert.equal(noPricing.planningAccess,null);
+});
+test('owner identity is mandatory and scopes all adapters to the configured owner',async()=>{
+ const missingOwner=createProjectRuntime({...base,WARIS_OWNER_USER_ID:''},transport);
+ assert.equal(missingOwner.memoryAccess,null);
+ assert.equal(missingOwner.githubAccess,null);
+ assert.equal(missingOwner.planningAccess,null);
+ const scoped=createProjectRuntime(base,transport);
+ await assert.rejects(scoped.memoryAccess.dependencies.verify('owner-token'),/owner identity required/);
 });
 test('rejects unexpected GitHub repository and invalid Supabase URL before any network call',()=>{
  const wrongRepo=createProjectRuntime({...base,WARIS_GITHUB_REPOSITORY:'owner/other'},transport);
