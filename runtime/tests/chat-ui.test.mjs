@@ -29,6 +29,7 @@ async function submitProjectRun(response) {
   await get('chat').handlers.submit({preventDefault(){}});
   return {
     request,
+    receipt:{hidden:get('work-receipt').hidden,text:get('work-receipt-text').textContent},
     messages:get('messages').children.map(article=>({
       label:article.children[0].textContent,
       body:article.children[1].textContent
@@ -71,4 +72,29 @@ test('project-run cannot claim success with a blocked task despite inconsistent 
     execution:{tasks:[{id:'task1',state:'BLOCKED',reason:'permission'}]}
   });
   assert.ok(!messages.some(m=>m.label.includes('ดำเนินการแล้ว')));
+});
+
+
+test('last task receipt panel exposes verified result and request ID without credential',async()=>{
+  const {receipt}=await submitProjectRun({
+    mode:'PROJECT_RUN',status:'EXECUTED',mayExecute:true,
+    receipt:{model:'test',requestId:'req-accepted',inputTokens:1,outputTokens:1},
+    execution:{tasks:[{id:'task1',state:'VERIFIED',output:'user-visible result'}]}
+  });
+  assert.equal(receipt.hidden,false);
+  assert.match(receipt.text,/VERIFIED/);
+  assert.match(receipt.text,/user-visible result/);
+  assert.match(receipt.text,/req-accepted/);
+  assert.doesNotMatch(receipt.text,/test-project-token/);
+});
+
+test('last task receipt panel visibly labels blocked work as HOLD',async()=>{
+  const {receipt}=await submitProjectRun({
+    mode:'PROJECT_RUN',status:'HOLD',mayExecute:false,reason:'execution did not verify every task',
+    execution:{tasks:[{id:'task1',state:'BLOCKED',reason:'permission'}]}
+  });
+  assert.equal(receipt.hidden,false);
+  assert.match(receipt.text,/HOLD/);
+  assert.match(receipt.text,/BLOCKED/);
+  assert.doesNotMatch(receipt.text,/VERIFIED · งานผ่านการยืนยัน/);
 });
