@@ -1,0 +1,18 @@
+name: WARIS live AI chat 10 rounds
+on:
+  push:
+    branches: ['feature/waris-v431-p1']
+    paths: ['.github/workflows/waris-live-ai-chat-10.yml']
+permissions: {}
+jobs:
+  live-chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate script syntax
+        run: node --check runtime/eval/live-chat-ten-turns.mjs
+      - name: Execute ten actual API-backed conversation turns
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node runtime/eval/live-chat-ten-turns.mjs
