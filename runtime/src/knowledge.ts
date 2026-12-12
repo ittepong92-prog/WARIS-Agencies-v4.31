@@ -87,3 +87,26 @@ export async function evaluateMemoryCandidate(raw:unknown,scope:KnowledgeScope,r
   // Only draft status. Live promotion additionally needs trusted temporal/conflict lookup, exact argument approval and CAS.
   return {status:'DRAFT',persisted:false,evidenceState:'UNKNOWN',candidate:Object.freeze({...r,status:'DRAFT',evidenceState:'UNKNOWN'})} as const;
 }
+
+// Classification is an explicit caller-supplied kind, never inference of sensitive traits or authority.
+const memorySlots={EXPLICIT_PREFERENCE:'M2',EXPLICIT_FACT:'M3',PROCEDURE:'M4',TASK_STATE:'M5',OBSERVED_EVENT:'M6',INFERENCE:'M1',PREDICTION:'M1'} as const;
+export function classifyMemory(kind:unknown){
+  if(typeof kind!=='string'||!Object.hasOwn(memorySlots,kind))return {status:'HOLD' as const,authority:false,durableCandidate:false};
+  const slot=memorySlots[kind as keyof typeof memorySlots];
+  return Object.freeze({status:'CLASSIFIED' as const,slot,authority:false,durableCandidate:slot!=='M1',requiresReview:true});
+}
+// A correction review binds BOTH revisions. Neither this helper nor the admission helper performs persistence.
+export async function correctionBinding(raw:unknown,scope:KnowledgeScope):Promise<string|null>{
+  const r=toRow(raw);if(!r||!validScope(scope))return null;
+  return hashText(JSON.stringify(['correction-base-v1',scope.space,scope.principal,scope.permissionRevision,r]));
+}
+const correctionHold=()=>({status:'HOLD' as const,persisted:false});
+export async function proposeMemoryCorrection(previous:unknown,replacement:unknown,scope:KnowledgeScope,review:ReviewContext,now:number){
+  const old=toRow(previous),next=toRow(replacement);
+  if(!old||!next||!validScope(scope)||!epoch(now)||old.space!==scope.space||next.space!==scope.space||old.id!==next.id||old.collection!==next.collection||next.revision!==old.revision+1)return correctionHold();
+  if(!old.readers.includes(scope.principal)||!next.readers.includes(scope.principal)||next.readers.some(p=>!old.readers.includes(p))||!eligible(old,now)||!eligible(next,now)||!['VERIFIED','REUSABLE'].includes(old.status)||old.evidenceState!=='SUPPORTED'||next.status!=='DRAFT'||next.evidenceState!=='UNKNOWN'||await hashText(old.text)!==old.sha256)return correctionHold();
+  if(!plainDataRecord(review)||review.origin!=='USER'||!plainDataRecord(review.receipt)||review.receipt.human!==true||!epoch(review.receipt.expiresAt)||review.receipt.expiresAt<=now||review.receipt.previousBinding!==await correctionBinding(old,scope))return correctionHold();
+  const admission=await evaluateMemoryCandidate(next,scope,review);
+  if(admission.status!=='DRAFT')return correctionHold();
+  return Object.freeze({...admission,expectedRevision:old.revision,previousBinding:review.receipt.previousBinding});
+}

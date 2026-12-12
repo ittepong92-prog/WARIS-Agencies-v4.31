@@ -1,3 +1,5 @@
+import {parseGoal} from './goal-contract.js';
+import {hashText} from './knowledge.js';
 import {parseTask,plainDataRecord,denseDataArray,type Task} from './contract.js';
 export type State='RUNNING'|'EXECUTED'|'VERIFIED'|'FAILED'|'BLOCKED';
 function validateGraph(tasks:readonly Task[]):void {
@@ -25,10 +27,10 @@ export function compileSchedule(input:readonly Task[]){
   validateGraph(tasks);
   const sorted=[...tasks].sort((a,b)=>b.priority-a.priority||(a.id<b.id?-1:a.id>b.id?1:0));
   return Object.freeze({
-    ready(states:ReadonlyMap<string,State>,capacity:number):Task[]{
+    ready(states:ReadonlyMap<string,State>,capacity:number,eligible:(task:Task)=>boolean=()=>true):Task[]{
       if(!Number.isInteger(capacity)||capacity<1||capacity>4)throw Error('invalid capacity');
       const running=tasks.filter(t=>states.get(t.id)==='RUNNING').length;
-      return sorted.filter(t=>!states.has(t.id)&&t.deps.every(d=>states.get(d)==='VERIFIED')).slice(0,Math.max(0,capacity-running));
+      return sorted.filter(t=>!states.has(t.id)&&t.deps.every(d=>states.get(d)==='VERIFIED')&&eligible(t)).slice(0,Math.max(0,capacity-running));
     },
     unresolved(states:ReadonlyMap<string,State>){
       return tasks.filter(t=>!states.has(t.id)).map(t=>({id:t.id,reason:t.deps.some(d=>states.get(d)!=='VERIFIED')?'dependency not verified':'not executed'}));
@@ -65,4 +67,35 @@ export function proposeLocalIntent(input:unknown):LocalIntentProposal{
   const m=/^(ค้นหา|ค้น|search|สะท้อน|echo)(?:\s*[:：]\s*|\s+)([\s\S]+)$/iu.exec(input.trim());
   if(!m||!m[2]?.trim())return clarify();
   return Object.freeze({status:'PROPOSED',mode:/^(ค้นหา|ค้น|search)$/iu.test(m[1]!)?'search':'echo',message:m[2].trim(),requiresConfirmation:true});
+}
+
+type ProposalScope=Readonly<{space:string;principal:string;sessionId:string;permissionRevision:string;allowedTasks:readonly string[]}>;
+const validState=(v:unknown):v is State=>v==='RUNNING'||v==='EXECUTED'||v==='VERIFIED'||v==='FAILED'||v==='BLOCKED';
+const holdNext=()=>({status:'HOLD' as const,executed:false,tasks:[]});
+// Only a trusted server-side snapshot and authorized task references may enter here.
+// Receipt references are provenance, not an independent verification of their contents.
+export async function proposeNextTasks(rawGoal:unknown,snapshot:unknown,scope:ProposalScope,now:number,capacity:number){
+  try{
+    if(!plainDataRecord(scope)||!token(scope.space)||!token(scope.principal)||!token(scope.sessionId)||!token(scope.permissionRevision)||!denseDataArray(scope.allowedTasks,512)||!scope.allowedTasks.every(x=>typeof x==='string'&&/^[A-Za-z0-9_.:-]{1,128}@[1-9][0-9]{0,9}$/.test(x)))return holdNext();
+    const g=parseGoal(rawGoal,scope.space);
+    if(g.schemaVersion!==2||g.sessionId!==scope.sessionId||!plainDataRecord(snapshot)||snapshot.goalId!==g.goalId||snapshot.goalRevision!==g.revision||snapshot.space!==scope.space||snapshot.principal!==scope.principal||snapshot.sessionId!==scope.sessionId||snapshot.permissionRevision!==scope.permissionRevision||!Number.isSafeInteger(now)||now<0||typeof snapshot.expiresAt!=='number'||!Number.isSafeInteger(snapshot.expiresAt)||snapshot.expiresAt<=now||!denseDataArray(snapshot.states,512))return holdNext();
+    if(snapshot.goalBinding!==await hashText(JSON.stringify(g)))return holdNext();
+    const schedule=compileSchedule(g.tasks),tasks=new Map(g.tasks.map(t=>[t.id,t])),states=new Map<string,State>();
+    const evidence=new Map<string,string>();
+    for(const r of snapshot.states){
+      if(!plainDataRecord(r)||!token(r.id)||states.has(r.id)||!tasks.has(r.id)||r.revision!==tasks.get(r.id)!.revision||!validState(r.state))return holdNext();
+      if(r.state==='VERIFIED'){
+        if(r.evidenceState!=='SUPPORTED'||!token(r.evidenceRef))return holdNext();
+        evidence.set(r.id,r.evidenceRef);
+      }
+      states.set(r.id,r.state);
+    }
+    if(g.tasks.some(t=>states.get(t.id)==='VERIFIED'&&t.deps.some(d=>states.get(d)!=='VERIFIED')))return holdNext();
+    const allowed=new Set(scope.allowedTasks);
+    // Filter eligibility before capacity selection, while retaining the whole graph and running count.
+    const isAllowed=(t:Task)=>allowed.has(t.id+'@'+t.revision);
+    const ready=schedule.ready(states,capacity,t=>isAllowed(t)&&t.deps.every(d=>isAllowed(tasks.get(d)!)));
+    if(!ready.length)return {status:'NO_READY' as const,executed:false,tasks:[]};
+    return Object.freeze({status:'PROPOSED' as const,executed:false,requiresConfirmation:true,goalId:g.goalId,goalRevision:g.revision,expiresAt:snapshot.expiresAt,tasks:Object.freeze(ready.map(t=>Object.freeze({id:t.id,revision:t.revision,evidenceRefs:Object.freeze(t.deps.map(d=>evidence.get(d)!))})))});
+  }catch{return holdNext();}
 }
