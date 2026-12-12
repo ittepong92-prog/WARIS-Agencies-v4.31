@@ -22,6 +22,18 @@ Operating procedure: follow the detailed Execution SOP in tasks/plan.md for each
 - G0/S1 HUMAN_REQUIRED: authorized runtime identity, scoped memory read credential and quota ceiling not confirmed. No live memory or tool calls enabled.
 - Next: finish scoped memory adapter and trusted host configuration, then exact GitHub read capability and O1 acceptance. Preserve M5 register until authorized update.
 
+
+## Latest execution checkpoint — 2026-12-12 (after owner-only schema setup)
+- Branch HEAD before this checkpoint: 9074e9099d9d4110de0bea9b31c4d3b26c6f20df.
+- Timeout defect reproduced in CI at b2a45af0f522c4caa857b9539b90c1cd35602e05: runtime suite 361 pass / 1 fail; response-body parsing outlived the cleared timeout.
+- Fixed in b0b4f360f7bda47b00eecd4a76cbb37e38f5a384; final output newline handling corrected in 9074e9099d9d4110de0bea9b31c4d3b26c6f20df.
+- CI run 48934327866 on HEAD 9074e9099d9d4110de0bea9b31c4d3b26c6f20df: Runtime 362/362 pass, 0 failed, 0 skipped; PostgreSQL job SUCCESS. URL: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48934327866
+- Supabase project WARIS (xqnocnckcvhkfsrlisiu) received migrations 20261212050712 waris_v431_memory_access and 20261212050724 waris_v431_memory_api_views; both apply calls returned success and migration ledger readback lists both.
+- Live schema readback confirms waris_core.memory_access, three public read views, and public.waris_session_is_active() exist; M5 row count remains 5 and total memory rows 23. No Auth users or sessions exist (0/0); no owner access mapping was inserted.
+- RLS negative check: simulated authenticated principal without a mapping reads 0 rows from public.waris_memory_read. Security advisor reports one warning for the intentionally narrow SECURITY DEFINER session RPC; execute is denied to anon and granted only to authenticated, and the function checks the caller's own uid/session. Review before broadening access.
+- S1 schema groundwork is IMPLEMENTED; live S1 memory read remains BLOCKED until the owner completes Supabase Auth sign-in and a verified owner UUID/session exists. Do not seed a guessed identity. Provider quota/cost ceiling and GitHub runtime credential remain unverified; live S2/S3 and O1 remain open.
+- Next action: complete owner Auth sign-in, verify the resulting user/session IDs from Supabase, create only that owner's memory_access mapping, then test M5 readback under the owner's JWT and denial for an unmapped identity. In parallel, continue offline timeout/recovery and exact-commit GitHub-read hardening; no paid model call until provider budget approval is verified.
+
 ---
 
 # Historical checklist (preserved; see M5 for current status)
