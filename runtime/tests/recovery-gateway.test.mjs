@@ -50,3 +50,23 @@ test('orchestrator reconciles an interrupted pure task only after trusted verifi
  });
  assert.deepEqual(result.done,['a']);assert.equal(checked,1);assert.deepEqual(p.row.pending,[]);
 });
+
+test('pending reconciliation refuses missing evidence and leaves journal pending',async()=>{
+ const p=memoryPort(),g=goal([task()]);
+ const journal=await GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'});await journal.begin(['a']);
+ const {reconcilePendingGoal}=await import('../dist/orchestrator.js');
+ await assert.rejects(reconcilePendingGoal(g,host({checkpoint:p}),async()=>new Set()),/evidence incomplete/);
+ assert.deepEqual(p.row.pending,['a']);assert.deepEqual(p.row.done,[]);
+});
+test('pending reconciliation refuses changed permission revision before verifier runs',async()=>{
+ const p=memoryPort(),g=goal([task()]);
+ const journal=await GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'});await journal.begin(['a']);
+ const {reconcilePendingGoal}=await import('../dist/orchestrator.js');let verifierCalls=0;
+ await assert.rejects(reconcilePendingGoal(g,host({checkpoint:p,permissionRevision:'p2'}),async()=>{verifierCalls++;return new Set(['a']);}),/checkpoint.*binding/);
+ assert.equal(verifierCalls,0);assert.deepEqual(p.row.pending,['a']);
+});
+test('pending reconciliation rejects non-pure commands without changing checkpoint',async()=>{
+ const p=memoryPort(),g=goal([task('a',{command:'skill.read',input:'SK01@1'})]);
+ await assert.rejects((async()=>{const journal=await GoalJournal.open(p,parseGoal(g,'s'),{principal:'worker',space:'s',permissionRevision:'p1'});await journal.begin(['a']);const {reconcilePendingGoal}=await import('../dist/orchestrator.js');return reconcilePendingGoal(g,host({checkpoint:p}),async()=>new Set(['a']));})(),/pure echo only/);
+ assert.deepEqual(p.row.pending,['a']);assert.deepEqual(p.row.done,[]);
+});
