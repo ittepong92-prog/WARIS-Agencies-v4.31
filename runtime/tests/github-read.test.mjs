@@ -15,3 +15,25 @@ test('rejects arbitrary references and mismatched responses',async()=>{
  await assert.rejects(read('../other',new AbortController().signal));assert.equal(calls,0);
  await assert.rejects(read(sha,new AbortController().signal));assert.equal(calls,1);
 });
+
+test('aborts a stalled GitHub response body after the configured deadline',async()=>{
+ let observedSignal;
+ const read=createGitHubCommitReader('owner/repo','secret',async(_url,init)=>{
+  observedSignal=init.signal;
+  return {ok:true,json:()=>new Promise(()=>{})};
+ },{timeoutMs:10});
+ await assert.rejects(read(sha,new AbortController().signal),/GitHub read timeout/);
+ assert.equal(observedSignal.aborted,true);
+});
+test('propagates caller cancellation and sanitizes transport errors',async()=>{
+ let observedSignal;
+ const controller=new AbortController();
+ const read=createGitHubCommitReader('owner/repo','top-secret',async(_url,init)=>{
+  observedSignal=init.signal;
+  throw Error('top-secret leaked');
+ });
+ await assert.rejects(read(sha,controller.signal),/GitHub read unavailable/);
+ assert.equal(observedSignal.aborted,false);
+ controller.abort();
+ await assert.rejects(read(sha,controller.signal),/invalid commit request/);
+});
