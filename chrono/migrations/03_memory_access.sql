@@ -14,9 +14,10 @@ CREATE UNIQUE INDEX memory_access_scope_unique ON waris_core.memory_access(user_
 ALTER TABLE waris_core.memory_access ENABLE ROW LEVEL SECURITY;
 ALTER TABLE waris_core.memory_access FORCE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA waris_core TO authenticated,service_role;
-GRANT SELECT ON waris_core.memory_access,waris_core.memory TO authenticated;
+GRANT SELECT ON waris_core.memory_access TO authenticated;
+REVOKE SELECT ON waris_core.memory FROM authenticated,service_role;
+GRANT SELECT (space,record_id,revision,intent,time_bucket,recorded_at,memory_slot,record_kind,content,source,evidence_state,status,session_id,priority,confidence,valid_from,valid_to,expires_at) ON waris_core.memory TO authenticated;
 GRANT ALL ON waris_core.memory_access TO service_role;
-GRANT SELECT ON waris_core.memory TO service_role;
 REVOKE ALL ON waris_core.memory_access,waris_core.memory FROM anon,public;
 CREATE POLICY memory_access_read_self ON waris_core.memory_access FOR SELECT TO authenticated USING (user_id=(SELECT auth.uid()));
 CREATE POLICY memory_read_authorized_scope ON waris_core.memory FOR SELECT TO authenticated USING (
