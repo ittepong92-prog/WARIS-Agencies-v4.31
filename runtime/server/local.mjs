@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes, timingSafeEqual, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {runAuthenticatedGoal} from '../dist/identity.js';
+import {runAuthenticatedGoal,readAuthenticatedMemory} from '../dist/identity.js';
 import {assessEvidence} from '../dist/answer-evidence.js';
 import {proposeLocalIntent} from '../dist/pm.js';
 import {hashText,KnowledgeIndex,candidateBinding,correctionBinding} from '../dist/knowledge.js';
@@ -18,7 +18,7 @@ async function fixtureRows(){
   const examples=[['checkpoint-demo','Checkpoint preserves verified state. Recovery checks the current revision before replay.'],['recovery-th-demo','การกู้คืนงานต้องตรวจสถานะก่อนลองใหม่']];
   return Promise.all(examples.map(async([id,text])=>({id,space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture/'+id,validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]})));
 }
-export async function createLocalServer({port=0}={}){
+export async function createLocalServer({port=0,memoryAccess=null}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
   const knowledge=await fixtureRows();const staticFiles=new Map(await Promise.all([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(async ([p,f,t])=>[p,{body:await readFile(new URL('./'+f,import.meta.url)),type:t+'; charset=utf-8'}])));
   const memoryScope={space,principal,permissionRevision:'local1'};
@@ -29,9 +29,9 @@ export async function createLocalServer({port=0}={}){
     try{
       if(req.headers.host!==new URL(url).host){reply(res,403,{error:'invalid host'});return;}
       if(req.method==='GET'&&staticFiles.has(req.url)){const f=staticFiles.get(req.url);reply(res,200,f.body,f.type);return;}
-      if(req.url!=='/api/chat'||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
+      if(!['/api/chat','/api/project-memory'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
       if(req.headers.origin!==url){reply(res,403,{error:'origin denied'});return;}
-      if(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires){reply(res,401,{error:'authentication required'});return;}
+      if(req.url==='/api/chat'&&(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires)){reply(res,401,{error:'authentication required'});return;}
       if(req.headers['content-type']!=='application/json'){reply(res,415,{error:'JSON required'});return;}
       if(Number(req.headers['content-length']??0)>MAX_BYTES){reply(res,413,{error:'payload too large'});return;}
       if(active){reply(res,429,{error:'busy'});return;}
@@ -39,6 +39,15 @@ export async function createLocalServer({port=0}={}){
       try{
         const raw=await readBody(req);if(raw===null){reply(res,413,{error:'payload too large'});return;}
         let v;try{v=JSON.parse(raw);}catch{reply(res,400,{error:'invalid JSON'});return;}
+        if(req.url==='/api/project-memory'){
+          if(!memoryAccess){reply(res,503,{error:'project memory not configured'});return;}
+          const auth=req.headers.authorization;
+          if(typeof auth!=='string'||!auth.startsWith('Bearer ')||equal(auth,'Bearer '+token)){reply(res,401,{error:'project credential required'});return;}
+          const m=typeof v?.message==='string'&&v.message.length<=1024?/^([A-Za-z0-9_.:-]{1,128})@([1-9][0-9]{0,9})$/.exec(v.message):null;
+          if(!m||v.mode!=='project-memory'){reply(res,400,{error:'invalid memory reference'});return;}
+          try{const record=await readAuthenticatedMemory(auth.slice(7),{space:memoryAccess.space,id:m[1],revision:Number(m[2])},memoryAccess.dependencies);reply(res,200,{mode:'PROJECT',status:'PROJECT_MEMORY',record,mayWrite:false});}
+          catch{reply(res,403,{error:'project memory unavailable'});}return;
+        }
         if(!valid(v)){reply(res,400,{error:'invalid request'});return;}
         if(v.mode==='guide'){reply(res,200,{environment:'OFFLINE',...proposeLocalIntent(v.message)});return;}
         if(v.mode==='status'){
