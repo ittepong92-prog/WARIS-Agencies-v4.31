@@ -19,3 +19,32 @@ export class OfflineGateway {
     }catch{return {status:'FAILED',reason:'scripted provider error'};}
   }
 }
+
+import {parseGoal,type Goal} from './goal-contract.js';
+export type ProviderReceipt=Readonly<{requestId:string;model:string;inputTokens:number;outputTokens:number}>;
+export type ProviderClient=(request:Readonly<{model:string;input:string;maxOutputTokens:number}>,signal:AbortSignal)=>Promise<unknown>;
+type LivePlanResult=Readonly<{status:'PROPOSED';goal:Goal;receipt:ProviderReceipt}|{status:'HOLD';reason:string}>;
+const hold=(reason:string):LivePlanResult=>({status:'HOLD',reason});
+// Trusted server configuration only. The quota gate must reserve the entire call cost
+// before dispatch; a missing or uncertain reservation never permits a call.
+export class LivePlanningGateway {
+  constructor(private readonly client:ProviderClient,private readonly reserve:(request:Readonly<{model:string;input:string;maxOutputTokens:number}>)=>Promise<boolean>,private readonly model:string){}
+  async propose(input:string,scope:Readonly<{space:string;sessionId:string;allowedCommands:readonly string[]}>,maxOutputTokens:number):Promise<LivePlanResult>{
+    if(typeof input!=='string'||!input.trim()||input.length>8192||!this.model||!Number.isSafeInteger(maxOutputTokens)||maxOutputTokens<1||maxOutputTokens>4096)return hold('invalid provider request');
+    const request=Object.freeze({model:this.model,input,maxOutputTokens});
+    const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      if(await this.reserve(request)!==true)return hold('quota not authorized');
+      const raw=await Promise.race([Promise.resolve().then(()=>this.client(request,controller.signal)),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('provider timeout'));},30000);})]);
+      if(!plainDataRecord(raw)||raw.model!==this.model||typeof raw.requestId!=='string'||!raw.requestId||typeof raw.output!=='string'||raw.output.length>65536||typeof raw.inputTokens!=='number'||!Number.isSafeInteger(raw.inputTokens)||raw.inputTokens<0||typeof raw.outputTokens!=='number'||!Number.isSafeInteger(raw.outputTokens)||raw.outputTokens<0||raw.outputTokens>maxOutputTokens)return hold('provider receipt unavailable');
+      const goal=parseGoal(JSON.parse(raw.output),scope.space);
+      if(goal.sessionId!==scope.sessionId||goal.tasks.length>16||goal.tasks.some(t=>!scope.allowedCommands.includes(t.command)))return hold('plan outside scope');
+      const ids=new Set(goal.tasks.map(t=>t.id));
+      if(ids.size!==goal.tasks.length||goal.tasks.some(t=>t.deps.some(id=>!ids.has(id))))return hold('invalid dependencies');
+      const done=new Set<string>();
+      while(done.size<ids.size){const before=done.size;for(const t of goal.tasks)if(t.deps.every(id=>done.has(id)))done.add(t.id);if(done.size===before)return hold('cyclic dependencies');}
+      return {status:'PROPOSED',goal,receipt:Object.freeze({requestId:raw.requestId,model:raw.model,inputTokens:raw.inputTokens,outputTokens:raw.outputTokens})};
+    }catch{return hold('provider or plan unavailable; do not automatically retry');}
+    finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+}
