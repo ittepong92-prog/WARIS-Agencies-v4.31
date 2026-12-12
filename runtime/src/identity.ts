@@ -96,3 +96,24 @@ export async function readAuthenticatedMemory(credential:string,input:unknown,d:
   if(!plainDataRecord(raw)||raw.space!==space||raw.id!==id||raw.revision!==rev||raw.principal!==claims.principal||raw.permissionRevision!==initial.permissionRevision||raw.memorySlot!=='M5'||raw.status!=='VERIFIED'||raw.evidenceState!=='SUPPORTED'||!seconds(raw.validFrom)||!seconds(now)||raw.validFrom>now||now>=claims.expires||(raw.validTo!==null&&(!seconds(raw.validTo)||raw.validTo<=now))||(raw.expiresAt!==null&&(!seconds(raw.expiresAt)||raw.expiresAt<=now))||typeof raw.text!=='string'||!raw.text.trim()||raw.text.length>65536||typeof raw.sourceVersion!=='string'||!raw.sourceVersion.trim()||raw.sourceVersion.length>256)throw Error('memory unavailable');
   return Object.freeze({id,revision:rev,text:raw.text,sourceVersion:raw.sourceVersion,space,memorySlot:'M5' as const});
 }
+
+import type {LivePlanningGateway} from './ai-gateway.js';
+// Plan-only boundary: the caller must explicitly execute through runAuthenticatedGoal.
+export async function planAuthenticatedGoal(credential:string,space:string,input:string,d:IdentityDependencies,gateway:LivePlanningGateway,maxOutputTokens:number){
+  const claims=await authenticate(credential,d);
+  if(!token(space))throw Error('invalid space');
+  const current=async()=>{
+    const before=d.now();if(!seconds(before)||before>=claims.expires)throw Error('session unavailable');
+    const s=parseSession(await d.readSession(claims.principal,claims.sessionId,space),claims,space);
+    const after=d.now();if(!seconds(after)||after<before||after>=claims.expires)throw Error('session unavailable');
+    return s;
+  };
+  const initial=await current();
+  const allowedCommands=[...new Set(initial.rules.filter(r=>r.principal===claims.principal&&r.space===space&&r.effect==='ALLOW').map(r=>r.command))];
+  if(!allowedCommands.length)return {status:'HOLD' as const,reason:'no authorized commands'};
+  const result=await gateway.propose(input,{space,sessionId:claims.sessionId,allowedCommands},maxOutputTokens);
+  const final=await current();
+  if(final.permissionRevision!==initial.permissionRevision||JSON.stringify(final.rules)!==JSON.stringify(initial.rules))throw Error('session changed');
+  if(result.status==='PROPOSED'&&result.goal.tasks.some(t=>decideResource(t,final)!=='ALLOW'))return {status:'HOLD' as const,reason:'plan outside resource policy'};
+  return result;
+}
