@@ -151,3 +151,9 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 - Owner instruction: remove API spend ceiling/quota-cap verification from the current critical path. Do not wait for a configured USD ceiling to continue implementation or offline verification.
 - This does not authorize unapproved metered calls. A real API call still requires explicit authorization for that call path and a valid trusted server credential. Preserve bounded request count, output tokens, timeout, and usage reporting; report cost as UNKNOWN if provider usage/pricing data is unavailable.
 - Continue S1 identity/memory and S3 GitHub work independently; do not re-open the cost-ceiling gate unless the owner asks.
+
+
+## Owner-approved single-user scope
+- Prioritize one owner account, conversational requests, scoped memory, GitHub tools, planning, evidence and recovery. Defer multi-user onboarding, billing features and additional UI design.
+- Direct SQL verification: auth users=1, active sessions=0, memory_access mappings=0. Owner sign-in and verified identity mapping remain required; do not infer identity from count or bypass authorization.
+- Continue offline implementation independently of live authentication blockers. No runtime acceptance claimed.
