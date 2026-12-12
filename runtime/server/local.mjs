@@ -12,8 +12,11 @@ const headers={'cache-control':'no-store','x-content-type-options':'nosniff','re
 function reply(res,status,body,type='application/json; charset=utf-8'){res.writeHead(status,{...headers,'content-type':type});res.end(type.startsWith('application/json')?JSON.stringify(body):body);}
 function equal(a,b){if(typeof a!=='string')return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);}
 async function readBody(req){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size<=MAX_BYTES)chunks.push(c);}return size>MAX_BYTES?null:Buffer.concat(chunks).toString('utf8');}
-function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search','guide'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
-async function fixtureRows(){const text='Checkpoint preserves verified state. Recovery checks the current revision before replay.';return [{id:'checkpoint-demo',space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture',validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]}];}
+function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search','guide','quote'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
+async function fixtureRows(){
+  const examples=[['checkpoint-demo','Checkpoint preserves verified state. Recovery checks the current revision before replay.'],['recovery-th-demo','การกู้คืนงานต้องตรวจสถานะก่อนลองใหม่']];
+  return Promise.all(examples.map(async([id,text])=>({id,space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture/'+id,validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]})));
+}
 export async function createLocalServer({port=0}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
   const knowledge=await fixtureRows();const staticFiles=new Map(await Promise.all([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(async ([p,f,t])=>[p,{body:await readFile(new URL('./'+f,import.meta.url)),type:t+'; charset=utf-8'}])));
@@ -41,7 +44,14 @@ export async function createLocalServer({port=0}={}){
         const result=await runAuthenticatedGoal(token,goal,d);const task=result.tasks[0];
         if(task?.state!=='VERIFIED'){reply(res,200,{mode:'OFFLINE',status:'ABSTAIN',hits:[]});return;}
         if(v.mode==='echo'){reply(res,200,{mode:'OFFLINE',status:'EXECUTED',text:task.output});return;}
-        const evidence=await assessEvidence(JSON.parse(task.output),null);reply(res,200,{mode:'OFFLINE',...evidence});
+        const retrieved=JSON.parse(task.output);
+        // Reuse the same authenticated retrieval and provenance gate. Quote mode is exact text membership, not an answer.
+        let evidence=await assessEvidence(retrieved,null);
+        if(v.mode==='quote'){
+          const match=evidence.hits.find(h=>h.text.includes(v.message));
+          evidence=match?{status:'QUOTE_MATCH',quote:v.message,hits:[match]}:{status:'ABSTAIN',hits:[],reason:'insufficient evidence'};
+        }
+        reply(res,200,{mode:'OFFLINE',...evidence});
       }finally{active=false;}
     }catch{if(!res.headersSent)reply(res,500,{error:'execution unavailable'});else res.end();}
   });

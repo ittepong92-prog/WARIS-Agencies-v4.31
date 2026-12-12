@@ -15,3 +15,10 @@ Local acceptance only: RED exit 1 (missing export); build exit 0; focused 22/22;
 - [ ] Checkpoint: focused RED/GREEN, strict compile, full regression, commit/readback and CI. Live storage and provider proof remain separate.
 
 Local result: strict build exit 0; focused 16/16; full 288/288, no skips. R14/R15 remain PARTIAL for actual durable consumption, external effects, authorized reconciliation, rollback and integration.
+
+## P1.14A | R07/R16 vertical slice
+- [x] Exact quote route through existing authenticated retrieval; nonmatch abstains (server/local.mjs, tests/http-evidence.test.mjs).
+- [x] Present quote and provenance in existing UI (server/index.html, server/app.js).
+- [ ] Strict build, full regression, source readback and CI; browser acceptance separate. No R07/R16 full closure without their remaining gates.
+
+Local acceptance: RED 3 failures for missing route/UI; Thai RED 1 failure for absent fixture; final 293/293, zero failed/skipped, strict build exit 0 and JS syntax checks pass. No browser execution proof. CI and M5 update pending at patch preparation.
