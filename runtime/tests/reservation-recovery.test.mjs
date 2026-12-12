@@ -32,7 +32,7 @@ test('reservation rejects CAS success without persisted row',async()=>{const p={
 test('journal reopens an interrupted pending batch for evidence-based reconciliation',async()=>{
  const p=port(),first=await GoalJournal.open(p,goal,scope);
  await first.begin(['a']);
- const resumed=await GoalJournal.open(p,goal,scope);
+ const resumed=await GoalJournal.reopenPending(p,goal,scope);
  assert.deepEqual(resumed.pending,['a']);
  await resumed.finish(['a']);
  assert.deepEqual(resumed.done,['a']);
