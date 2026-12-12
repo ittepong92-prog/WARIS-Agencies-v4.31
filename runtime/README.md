@@ -27,6 +27,7 @@ Required server-only settings for the existing WARIS Supabase project:
 - `WARIS_SUPABASE_URL`
 - `WARIS_SUPABASE_PUBLISHABLE_KEY` (publishable/anon key only; never a service-role key)
 - `WARIS_PROJECT_SPACE=WARIS-Agencies-v4.31`
+- `WARIS_OWNER_USER_ID` (the verified Supabase Auth UUID of the single owner; when unset, all project adapters remain disabled)
 
 Optional read-only GitHub adapter:
 - `WARIS_GITHUB_REPOSITORY=ittepong92-prog/WARIS-Agencies-v4.31`
@@ -42,6 +43,6 @@ Optional model planning adapter requires all of:
 
 Before each planning inference, the adapter calls the OpenAI Responses input-token counting endpoint, estimates the worst-case input plus maximum output cost, and reserves against both per-call and in-process budgets. Failed or uncertain reservations deny the model call. Reservations are not refunded after a failed inference. The process-local budget resets when the server restarts; it is not an account-level billing cap. Keep planning disabled unless the provider account's own usage limit is independently configured and verified. Token counting is documented as free and does not consume normal inference quota: https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens . Pricing must be checked against https://developers.openai.com/api/docs/pricing for the chosen model.
 
-Project execution remains hard-disabled (`executionEnabled: false`). The adapters only enable the existing authenticated memory read, bounded plan proposal and exact-commit GitHub read routes; they do not enable arbitrary writes or autonomous approvals.
+The current deployment is owner-only: `WARIS_OWNER_USER_ID` is mandatory, and the verified JWT subject plus every requested project space must match that owner and configured space. The database `memory_access` table is already designed for future per-user/per-session grants, but additional user mappings and multi-user UI are explicitly deferred. Project execution remains hard-disabled (`executionEnabled: false`). The adapters only enable the existing authenticated memory read, bounded plan proposal and exact-commit GitHub read routes; they do not enable arbitrary writes or autonomous approvals.
 
 **Live database blocker:** the connected Supabase project `WARIS` is healthy and contains 23 memory revisions (5 M5 rows), but its installed migration ledger currently contains only the CHRONO foundation and P0 functions. The `memory_access` table, public read views and session RPC from migrations 03/04 are absent. The adapter therefore fails closed for live project-memory reads until the environment is confirmed as non-production and those reviewed migrations are applied. Do not apply them to `sasja-production` or any production database.
