@@ -18,20 +18,21 @@ async function fixtureRows(){
   const examples=[['checkpoint-demo','Checkpoint preserves verified state. Recovery checks the current revision before replay.'],['recovery-th-demo','การกู้คืนงานต้องตรวจสถานะก่อนลองใหม่']];
   return Promise.all(examples.map(async([id,text])=>({id,space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture/'+id,validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]})));
 }
-export async function createLocalServer({port=0,memoryAccess=null,planningAccess=null,githubAccess=null}={}){
+export async function createLocalServer({port=0,memoryAccess=null,planningAccess=null,githubAccess=null,aiAccess=null}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
   const knowledge=await fixtureRows();const staticFiles=new Map(await Promise.all([['/','index.html','text/html'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css']].map(async ([p,f,t])=>[p,{body:await readFile(new URL('./'+f,import.meta.url)),type:t+'; charset=utf-8'}])));
   const memoryScope={space,principal,permissionRevision:'local1'};
   const memoryIndex=await KnowledgeIndex.build(knowledge,memoryScope,'demo');
   const history=[]; // bounded, ephemeral, no messages or output bodies
+  let aiHistory=[]; // private in-process conversation, never written to M5 or browser storage
   let url='';let active=false;
   const server=createServer({requestTimeout:10000,headersTimeout:5000,maxHeaderSize:8192},async(req,res)=>{
     try{
       if(req.headers.host!==new URL(url).host){reply(res,403,{error:'invalid host'});return;}
       if(req.method==='GET'&&staticFiles.has(req.url)){const f=staticFiles.get(req.url);reply(res,200,f.body,f.type);return;}
-      if(!['/api/chat','/api/project-memory','/api/project-plan','/api/project-run','/api/project-github'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
+      if(!['/api/chat','/api/project-memory','/api/project-plan','/api/project-run','/api/project-github','/api/ai-chat','/api/ai-reset'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
       if(req.headers.origin!==url){reply(res,403,{error:'origin denied'});return;}
-      if(req.url==='/api/chat'&&(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires)){reply(res,401,{error:'authentication required'});return;}
+      if(['/api/chat','/api/ai-chat','/api/ai-reset'].includes(req.url)&&(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires)){reply(res,401,{error:'authentication required'});return;}
       if(req.headers['content-type']!=='application/json'){reply(res,415,{error:'JSON required'});return;}
       if(Number(req.headers['content-length']??0)>MAX_BYTES){reply(res,413,{error:'payload too large'});return;}
       if(active){reply(res,429,{error:'busy'});return;}
@@ -39,6 +40,21 @@ export async function createLocalServer({port=0,memoryAccess=null,planningAccess
       try{
         const raw=await readBody(req);if(raw===null){reply(res,413,{error:'payload too large'});return;}
         let v;try{v=JSON.parse(raw);}catch{reply(res,400,{error:'invalid JSON'});return;}
+        if(req.url==='/api/ai-reset'){
+          if(!v||typeof v!=='object'||Object.keys(v).length!==2||v.mode!=='ai-reset'||v.message!=='clear'){reply(res,400,{error:'invalid reset request'});return;}
+          aiHistory=[];reply(res,200,{mode:'AI_CHAT',status:'CLEARED'});return;
+        }
+        if(req.url==='/api/ai-chat'){
+          if(!aiAccess||typeof aiAccess.reply!=='function'){reply(res,503,{error:'AI chat not configured'});return;}
+          if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==2||v.mode!=='ai-chat'||typeof v.message!=='string'||!v.message.trim()||v.message.length>1024){reply(res,400,{error:'invalid AI chat request'});return;}
+          const candidate=[...aiHistory.slice(-10),{role:'user',content:v.message}];
+          try{
+            const data=await aiAccess.reply(candidate);
+            if(!data||typeof data.text!=='string'||!data.text.trim()||data.text.length>8192||typeof data.model!=='string'||!data.model||typeof data.requestId!=='string'||!data.requestId)throw Error('invalid model response');
+            aiHistory=[...candidate,{role:'assistant',content:data.text}].slice(-12);
+            reply(res,200,{mode:'AI_CHAT',status:'AI_REPLY',reply:data.text,model:data.model,requestId:data.requestId,historyLength:aiHistory.length,permanentMemory:false,externalTools:false});
+          }catch{reply(res,502,{error:'AI provider unavailable'});}return;
+        }
         if(req.url==='/api/project-github'){
           if(!githubAccess){reply(res,503,{error:'project GitHub not configured'});return;}
           const auth=req.headers.authorization;
