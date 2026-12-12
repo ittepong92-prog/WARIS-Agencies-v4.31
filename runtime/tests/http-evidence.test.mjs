@@ -44,3 +44,15 @@ test('project execution rejects local fixture token before provider invocation',
  let calls=0;const s=await createLocalServer({planningAccess:{executionEnabled:true,space:'s',dependencies:{verify:async()=>{calls++;return null}},gateway:{},maxOutputTokens:64}});
  try{const r=await fetch(s.url+'/api/project-run',{method:'POST',headers:{authorization:'Bearer '+s.token,'content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-run',message:'hello'})});assert.equal(r.status,401);assert.equal(calls,0);}finally{await s.close();}
 });
+
+test('trusted project-run path executes only an authorized pure echo plan end to end',async()=>{
+ const now=Math.floor(Date.now()/1000),credential='project-test-credential';
+ const goal={goalId:'goal1',sessionId:'session1',space:'project1',tasks:[{id:'task1',space:'project1',intent:'echo',revision:1,command:'echo',input:'hello from planned task',deps:[],priority:0,timeoutMs:1000}]};
+ const dependencies={verify:async value=>value===credential?{iss:'issuer',aud:'audience',sub:'user1',sid:'session1',exp:now+600}:null,readSession:async(p,s,space)=>({principal:p,sessionId:s,space,active:true,permissionRevision:'rev1',rules:[{principal:p,space,command:'echo',resource:'task:task1',revision:1,effect:'ALLOW'}]}),issuer:'issuer',audience:'audience',now:()=>now,skills:[],capacity:1,aiBudget:0};
+ const gateway={propose:async()=>({status:'PROPOSED',goal,receipt:{requestId:'test-request',model:'test-model',inputTokens:10,outputTokens:10}})};
+ const s=await createLocalServer({planningAccess:{executionEnabled:true,space:'project1',dependencies,gateway,maxOutputTokens:64}});
+ try{
+  const r=await fetch(s.url+'/api/project-run',{method:'POST',headers:{authorization:'Bearer '+credential,'content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-run',message:'say hello'})});
+  assert.equal(r.status,200);const body=await r.json();assert.equal(body.mode,'PROJECT_RUN');assert.equal(body.status,'EXECUTED');assert.equal(body.mayExecute,true);assert.equal(body.execution.tasks[0].state,'VERIFIED');assert.equal(body.execution.tasks[0].output,'hello from planned task');
+ }finally{await s.close();}
+});
