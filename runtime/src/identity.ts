@@ -67,3 +67,32 @@ export async function runAuthenticatedGoal(credential:string,input:unknown,d:Ide
   // Revalidate before releasing results, including cached skill content. This is not atomic authorization of external side effects.
   await check();return result;
 }
+
+// Exact M5 read boundary. Only trusted server code may supply the loader and policy.
+export type MemoryReadQuery=Readonly<{space:string;principal:string;sessionId:string;permissionRevision:string;id:string;revision:number}>;
+export type MemoryReadDependencies=IdentityDependencies & Readonly<{loadMemory:(query:MemoryReadQuery,signal:AbortSignal)=>Promise<unknown>}>;
+export async function readAuthenticatedMemory(credential:string,input:unknown,d:MemoryReadDependencies){
+  const claims=await authenticate(credential,d);
+  if(!plainDataRecord(input)||!token(input.space)||!token(input.id)||!revision(input.revision))throw Error('invalid memory request');
+  const space=input.space,id=input.id,rev=input.revision;
+  const current=async()=>{
+    const before=d.now();if(!seconds(before)||before>=claims.expires)throw Error('session unavailable');
+    const s=parseSession(await d.readSession(claims.principal,claims.sessionId,space),claims,space);
+    const after=d.now();if(!seconds(after)||after<before||after>=claims.expires)throw Error('session unavailable');
+    const rules=s.rules.filter(r=>r.principal===claims.principal&&r.space===space&&r.command==='memory.read'&&r.resource==='memory:'+id&&r.revision===rev);
+    if(!rules.length||rules.some(r=>r.effect!=='ALLOW'))throw Error('memory unavailable');
+    return s;
+  };
+  const initial=await current();
+  const query=Object.freeze({space,principal:claims.principal,sessionId:claims.sessionId,permissionRevision:initial.permissionRevision,id,revision:rev});
+  const controller=new AbortController();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let raw:unknown;
+  try{raw=await Promise.race([Promise.resolve().then(()=>d.loadMemory(query,controller.signal)),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('memory read timeout'));},5000);})]);}
+  finally{if(timer!==undefined)clearTimeout(timer);}
+  const final=await current();
+  if(final.permissionRevision!==initial.permissionRevision||JSON.stringify(final.rules)!==JSON.stringify(initial.rules))throw Error('session changed');
+  const now=d.now();
+  if(!plainDataRecord(raw)||raw.space!==space||raw.id!==id||raw.revision!==rev||raw.principal!==claims.principal||raw.permissionRevision!==initial.permissionRevision||raw.memorySlot!=='M5'||raw.status!=='VERIFIED'||raw.evidenceState!=='SUPPORTED'||!seconds(raw.validFrom)||!seconds(now)||raw.validFrom>now||now>=claims.expires||(raw.validTo!==null&&(!seconds(raw.validTo)||raw.validTo<=now))||(raw.expiresAt!==null&&(!seconds(raw.expiresAt)||raw.expiresAt<=now))||typeof raw.text!=='string'||!raw.text.trim()||raw.text.length>65536||typeof raw.sourceVersion!=='string'||!raw.sourceVersion.trim()||raw.sourceVersion.length>256)throw Error('memory unavailable');
+  return Object.freeze({id,revision:rev,text:raw.text,sourceVersion:raw.sourceVersion,space,memorySlot:'M5' as const});
+}
