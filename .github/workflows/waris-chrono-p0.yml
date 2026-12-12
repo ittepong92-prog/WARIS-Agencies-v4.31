@@ -62,7 +62,10 @@ jobs:
           set -euo pipefail
           echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
           node --version
-          sha256sum src/*.ts tests/*.mjs tsconfig.json
+          # Guard the browser/client scripts and local server: TypeScript compilation does not parse these files.
+          node --check server/app.js
+          node --check server/local.mjs
+          sha256sum src/*.ts tests/*.mjs tsconfig.json server/app.js server/local.mjs
           npm exec --yes --package=typescript@5.8.3 -- tsc --version
           npm exec --yes --package=typescript@5.8.3 -- tsc -p tsconfig.json
           set +e
