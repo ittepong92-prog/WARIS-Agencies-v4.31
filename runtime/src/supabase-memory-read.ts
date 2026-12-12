@@ -1,15 +1,15 @@
-import {Buffer} from 'node:buffer';
 import type {MemoryReadQuery} from './identity.js';
 import type {AuthorizedMemoryRead} from './scoped-memory-adapter.js';
 type SupabaseResponse=Readonly<{ok:boolean;status:number;headers:Readonly<{get:(name:string)=>string|null}>;json:()=>Promise<unknown>}>;
 export type SupabaseRestTransport=(url:string,init:Readonly<{method:'GET';headers:Readonly<Record<string,string>>;signal:AbortSignal}>)=>Promise<SupabaseResponse>;
 export type SupabaseAccessToken=(principal:string,sessionId:string)=>Promise<string|null>;
 export type SupabaseMemoryConfig=Readonly<{url:string;publishableKey:string;getAccessToken:SupabaseAccessToken;transport:SupabaseRestTransport}>;
+function decodeBase64Url(value:string):string{const normalized=value.replace(/-/g,'+').replace(/_/g,'/');const binary=atob(normalized+'='.repeat((4-normalized.length%4)%4));return new TextDecoder().decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}
 function publishableKey(value:string):boolean{
  if(value.startsWith('sb_publishable_'))return value.length>=20&&value.length<=512;
  const parts=value.split('.');
  if(parts.length!==3||parts.some(p=>!p))return false;
- try{const payload=JSON.parse(Buffer.from(parts[1] as string,'base64url').toString('utf8')) as unknown;return typeof payload==='object'&&payload!==null&&!Array.isArray(payload)&&Reflect.get(payload,'role')==='anon';}catch{return false;}
+ try{const payload=JSON.parse(decodeBase64Url(parts[1] as string)) as unknown;return typeof payload==='object'&&payload!==null&&!Array.isArray(payload)&&Reflect.get(payload,'role')==='anon';}catch{return false;}
 }
 function bearer(value:unknown):value is string{return typeof value==='string'&&value.length>=20&&value.length<=16384&&!/[\r\n\s]/.test(value);}
 export function createSupabaseMemoryRead(config:SupabaseMemoryConfig):AuthorizedMemoryRead{
