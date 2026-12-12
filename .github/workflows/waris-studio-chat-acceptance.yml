@@ -1,0 +1,19 @@
+name: WARIS Studio Chat acceptance
+on:
+  push:
+    branches: ['feature/waris-v431-p1']
+    paths: ['.github/workflows/waris-studio-chat-acceptance.yml']
+permissions: {}
+jobs:
+  studio-chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check server and browser JS syntax
+        run: |
+          node --check runtime/server/live-ai.mjs
+          node --check runtime/server/local.mjs
+          node --check runtime/server/app.js
+      - name: Run isolated studio and provider contract tests
+        run: node --test runtime/tests/live-ai-standalone.test.mjs
