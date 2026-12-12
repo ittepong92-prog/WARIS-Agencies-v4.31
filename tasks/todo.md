@@ -138,3 +138,10 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 - Verified CI run 48937482874 on exact candidate SHA b57aa20e555464525dffc05817273ef9ed6a01e1. Earlier intermediate CI failures were corrected; do not treat those failed runs as candidate acceptance.
 - This is offline/code-level evidence only. Live GitHub adapter, Supabase owner memory, provider budget/receipt and O1 remain unverified/HOLD as above. No M5 status promotion.
 - Next: wire exact GitHub read through the existing authorized orchestration/evidence path with focused tests; then strengthen live adapter integration. Browser/UI acceptance is deferred per current user instruction.
+
+## Live-state correction — Supabase WARIS (read-only verification, 2026-12-12)
+- Direct Supabase project inspection: project ID `xqnocnckcvhkfsrlisiu`, status `ACTIVE_HEALTHY`; schema inventory confirms `waris_core.memory_access` and public views `waris_access_self`, `waris_memory_read`, `waris_policy_read` exist. This supersedes the older handoff note that said these objects were absent.
+- Read-only SQL result: WARIS-named migration count=4; `waris_core.memory_access` RLS policy count=1; memory_access rows=0; VERIFIED rows in `WARIS-Agencies-v4.31`=20; Auth users=1; Auth sessions=0.
+- No DB rows/schema were changed. Since no active Auth session and no access mapping exist, live scoped memory read remains BLOCKED. Do not seed an access mapping or set `WARIS_OWNER_USER_ID` based only on user count; the intended owner identity must be explicitly verified through the approved sign-in flow and the user must establish a live session.
+- The prior checkpoint statements “Auth users=0”, “memory_access absent”, and “views absent” are stale and must not be repeated as current state. Preserve them as historical observations only.
+- G0 still lacks verified active owner session, mapping, runtime credential reference and account-level provider budget evidence. Live AI and GitHub calls remain disabled until their own credentials/scope are confirmed.
