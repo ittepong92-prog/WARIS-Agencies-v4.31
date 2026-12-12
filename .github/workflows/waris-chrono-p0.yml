@@ -47,6 +47,10 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p16_checkpoint.sql
             status=$?
           fi
+          if [ "$status" -eq 0 ]; then
+            psql -X -v ON_ERROR_STOP=1 -f chrono/tests/p1_memory_access.sql
+            status=$?
+          fi
           set -e
           echo "TEST_EXIT_CODE=$status"
           exit "$status"
