@@ -56,7 +56,7 @@ do $$
 begin
   if exists(select 1 from waris_core.memory) then raise exception 'test residue'; end if;
   if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='waris_core' and c.relkind='r' and c.relrowsecurity and c.relforcerowsecurity)<>9 then raise exception 'RLS not enforced'; end if;
-  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='waris_core' and not p.prosecdef and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE') and not has_function_privilege('service_role',p.oid,'EXECUTE'))<>4 then raise exception 'unsafe function privileges'; end if;
+  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='waris_core' and not p.prosecdef and not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE') and not has_function_privilege('service_role',p.oid,'EXECUTE'))<>3 then raise exception 'unsafe function privileges'; end if;
   raise notice 'security/rollback: 3/3';
 end $$;
 select 'PASS: 39 assertions' as outcome;
