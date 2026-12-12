@@ -28,3 +28,13 @@ test('journal accepts valid dependency batches in sequence',async()=>{const p=po
 
 test('journal rejects CAS success without persisted row',async()=>{const j=await GoalJournal.open({load:async()=>null,compareAndSet:async()=>true},goal,scope);await assert.rejects(j.begin(['a']),/readback/);await assert.rejects(j.begin(['a']),/reconcil/);});
 test('reservation rejects CAS success without persisted row',async()=>{const p={load:async()=>null,compareAndSet:async()=>true};assert.equal((await reservePreview(p,action,await context(),now)).status,'HOLD');});
+
+test('journal reopens an interrupted pending batch for evidence-based reconciliation',async()=>{
+ const p=port(),first=await GoalJournal.open(p,goal,scope);
+ await first.begin(['a']);
+ const resumed=await GoalJournal.open(p,goal,scope);
+ assert.deepEqual(resumed.pending,['a']);
+ await resumed.finish(['a']);
+ assert.deepEqual(resumed.done,['a']);
+ assert.deepEqual(resumed.pending,[]);
+});
