@@ -1,5 +1,6 @@
 import {plainDataRecord,denseDataArray,type Task} from './contract.js';
 import type {Goal} from './goal-contract.js';
+import {reviewAction} from './aegis.js';
 export type Checkpoint=Readonly<{version:number;binding:string;done:readonly string[];pending:readonly string[]}>;
 // Trusted storage port. compareAndSet MUST be atomic in a real adapter; version 0 means absent.
 // No task payload, output, credential, or provider response is persisted by this journal.
@@ -17,31 +18,83 @@ function validate(raw:unknown,binding:string,tasks:readonly Task[]):Checkpoint {
 }
 export class GoalJournal {
   private row:Checkpoint;
-  private constructor(private readonly port:CheckpointPort,private readonly key:string,row:Checkpoint){this.row=row;}
+  private busy=false;
+  private blocked=false;
+  private constructor(private readonly port:CheckpointPort,private readonly key:string,row:Checkpoint,private readonly dependencies:ReadonlyMap<string,readonly string[]>){this.row=row;}
   static async open(port:CheckpointPort,goal:Goal,scope:Scope){
     // Only pure echo is recoverable here. No live tool or metered AI replay.
     if(goal.tasks.some(t=>t.command!=='echo'))throw Error('checkpoint supports pure echo only');
     const key=JSON.stringify([scope.space,scope.principal,goal.sessionId,goal.goalId]);
+    const dependencies=new Map(goal.tasks.map(t=>[t.id,Object.freeze([...t.deps])]));
     const binding=await digest(JSON.stringify([scope.space,scope.principal,scope.permissionRevision,goal]));
     const raw=await port.load(key).catch(()=>{throw Error('checkpoint read unavailable');});
     const row=raw===null?Object.freeze({version:0,binding,done:Object.freeze([] as string[]),pending:Object.freeze([] as string[])}):validate(raw,binding,goal.tasks);
     if(row.pending.length)throw Error('checkpoint pending reconciliation');
-    return new GoalJournal(port,key,row);
+    return new GoalJournal(port,key,row,dependencies);
   }
   get done(){return this.row.done;}
+  private assertWritable(){
+    if(this.blocked)throw Error("checkpoint requires reconciliation");
+    if(this.busy)throw Error("checkpoint write in progress");
+  }
   private async save(done:readonly string[],pending:readonly string[]){
+    this.assertWritable();
+    if(this.row.version>=2147483646)throw Error("checkpoint version exhausted");
     const next=Object.freeze({version:this.row.version+1,binding:this.row.binding,done:Object.freeze([...done]),pending:Object.freeze([...pending])});
-    let saved:boolean;
-    try{saved=await this.port.compareAndSet(this.key,this.row.version,next);}catch{throw Error('checkpoint write uncertain; reconcile before retry');}
-    if(saved!==true)throw Error('checkpoint revision conflict');
-    this.row=next;
+    this.busy=true;
+    try{
+      let saved:boolean;
+      try{saved=await this.port.compareAndSet(this.key,this.row.version,next);}catch{this.blocked=true;throw Error('checkpoint write uncertain; reconcile before retry');}
+      if(saved!==true){this.blocked=true;throw Error('checkpoint revision conflict');}
+      this.row=next;
+    }finally{this.busy=false;}
   }
   async begin(ids:readonly string[]){
-    if(this.row.pending.length||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>this.row.done.includes(id)))throw Error('checkpoint invalid batch');
+    this.assertWritable();
+    const done=new Set(this.row.done);
+    if(!idList(ids)||this.row.pending.length||!ids.length||ids.some(id=>done.has(id)||!this.dependencies.has(id)||this.dependencies.get(id)!.some(d=>!done.has(d))))throw Error('checkpoint invalid batch');
     await this.save(this.row.done,ids);
   }
   async finish(verified:readonly string[]){
-    if(!this.row.pending.length||new Set(verified).size!==verified.length||verified.some(id=>!this.row.pending.includes(id)))throw Error('checkpoint invalid completion');
+    this.assertWritable();
+    if(!idList(verified)||!this.row.pending.length||verified.some(id=>!this.row.pending.includes(id)))throw Error('checkpoint invalid completion');
     await this.save([...this.row.done,...verified],[]);
   }
+}
+
+// Offline reservation only. Reuse the journal CAS contract, with a distinct key
+// namespace. Trusted host must provide a stable action ID and current preflight
+// records. No external side effects, no approval consumption or execution grant.
+const reservationResult=(status:'RESERVED_OFFLINE'|'ALREADY_RESERVED'|'HOLD')=>Object.freeze({status,mayExecute:false as const});
+async function reservationIdentity(action:unknown,context:unknown,now:number){
+  if(!plainDataRecord(action)||!plainDataRecord(context)||!plainDataRecord(context.scope)||!plainDataRecord(context.consent)||!plainDataRecord(context.approval)||!denseDataArray(context.grants,2048)||!context.grants.every(plainDataRecord))return null;
+  const a=Object.freeze({...action}),s=Object.freeze({...context.scope});
+  const c={...context,scope:s,grants:context.grants.map(g=>Object.freeze({...g})),consent:Object.freeze({...context.consent}),approval:Object.freeze({...context.approval})};
+  if((await reviewAction(a,c,now)).status!=='PREVIEW_ONLY')return null;
+  // Session and permission revision are bound in the digest, but cannot reset the stable operation key.
+  const key=JSON.stringify(['offline-preview-reservation-v1',s.space,s.principal,s.account,a.id]);
+  return {key,binding:c.approval.binding as string};
+}
+function matchesReservation(raw:unknown,binding:string){
+  return plainDataRecord(raw)&&Object.keys(raw).length===4&&raw.version===1&&raw.binding===binding&&idList(raw.done)&&raw.done.length===0&&idList(raw.pending)&&raw.pending.length===1&&raw.pending[0]==='reserved';
+}
+export async function reservePreview(port:CheckpointPort,action:unknown,context:unknown,now:number){
+  try{
+    const identity=await reservationIdentity(action,context,now);
+    if(!identity)return reservationResult('HOLD');
+    const {key,binding}=identity,raw=await port.load(key);
+    if(raw!==null)return reservationResult(matchesReservation(raw,binding)?'ALREADY_RESERVED':'HOLD');
+    const row=Object.freeze({version:1,binding,done:Object.freeze([] as string[]),pending:Object.freeze(['reserved'])});
+    // Lost response or conflict: HOLD; never retry within this operation.
+    return reservationResult(await port.compareAndSet(key,0,row)===true?'RESERVED_OFFLINE':'HOLD');
+  }catch{return reservationResult('HOLD');}
+}
+export async function inspectPreviewReservation(port:CheckpointPort,action:unknown,context:unknown,now:number){
+  try{
+    const identity=await reservationIdentity(action,context,now);
+    if(!identity)return reservationResult('HOLD');
+    const raw=await port.load(identity.key);
+    // Absence is not proof that an uncertain external action did not occur.
+    return reservationResult(matchesReservation(raw,identity.binding)?'ALREADY_RESERVED':'HOLD');
+  }catch{return reservationResult('HOLD');}
 }

@@ -8,3 +8,10 @@
 - [ ] R16–22: UI and quality; R23–31 * live hold; R05 formula requirements hold.
 
 Local acceptance only: RED exit 1 (missing export); build exit 0; focused 22/22; full 272/272. R11–13 remain PARTIAL for runtime integration. CI and M5 pending at patch creation.
+
+## P1.13 increment 2
+- [x] R14: offline reservation contract; concurrent duplicate denied; changed binding and uncertain receipt hold (checkpoint.ts, reservation-recovery.test.mjs).
+- [x] R15: harden existing journal; reject unknown/unready tasks and prevent retry after uncertain/conflict (same files).
+- [ ] Checkpoint: focused RED/GREEN, strict compile, full regression, commit/readback and CI. Live storage and provider proof remain separate.
+
+Local result: strict build exit 0; focused 16/16; full 288/288, no skips. R14/R15 remain PARTIAL for actual durable consumption, external effects, authorized reconciliation, rollback and integration.
