@@ -1,0 +1,18 @@
+name: WARIS advanced context AI 10 turns
+on:
+  push:
+    branches: ['feature/waris-v431-p1']
+    paths: ['.github/workflows/waris-advanced-context-10.yml']
+permissions: {}
+jobs:
+  real-context-conversation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Parse evaluation script
+        run: node --check runtime/eval/advanced-context-ten-turns.mjs
+      - name: Run real ten-turn context reasoning with existing key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node runtime/eval/advanced-context-ten-turns.mjs
