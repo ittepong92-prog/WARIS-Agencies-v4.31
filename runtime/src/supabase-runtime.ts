@@ -1,5 +1,3 @@
-import {Buffer} from 'node:buffer';
-import {createHash} from 'node:crypto';
 import type {IdentityDependencies,MemoryReadDependencies} from './identity.js';
 import {createScopedMemoryLoader} from './scoped-memory-adapter.js';
 import {createSupabaseMemoryRead} from './supabase-memory-read.js';
@@ -14,11 +12,13 @@ export type SupabaseRuntimeConfig=Readonly<{
  readSkill?:IdentityDependencies['readSkill'];skillClock?:IdentityDependencies['skillClock'];
  checkpoint?:IdentityDependencies['checkpoint'];knowledge?:IdentityDependencies['knowledge'];knowledgeClock?:IdentityDependencies['knowledgeClock'];
 }>;
+function decodeBase64Url(value:string):string{const normalized=value.replace(/-/g,'+').replace(/_/g,'/');const binary=atob(normalized+'='.repeat((4-normalized.length%4)%4));return new TextDecoder().decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));}
+async function sha256(value:string):Promise<string>{const digest=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');}
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const bearer=(v:unknown):v is string=>typeof v==='string'&&v.length>=20&&v.length<=16384&&!/[\r\n\s]/.test(v);
 function decode(token:string):Claims|null{
  const p=token.split('.');if(p.length!==3||!p[1])return null;
- try{const c=JSON.parse(Buffer.from(p[1],'base64url').toString('utf8')) as unknown;
+ try{const c=JSON.parse(decodeBase64Url(p[1])) as unknown;
   if(typeof c!=='object'||c===null||Array.isArray(c))return null;
   const x=c as Record<string,unknown>;
   if(typeof x.iss!=='string'||x.aud!=='authenticated'||!uuid(x.sub)||!uuid(x.session_id)||x.role!=='authenticated'||!Number.isSafeInteger(x.exp)||typeof x.exp!=='number')return null;
@@ -29,7 +29,7 @@ function decode(token:string):Claims|null{
 function publishableKey(v:string):boolean{
  if(v.startsWith('sb_publishable_'))return v.length>=20&&v.length<=512;
  const p=v.split('.');if(p.length!==3)return false;
- try{const c=JSON.parse(Buffer.from(p[1] as string,'base64url').toString('utf8')) as unknown;return typeof c==='object'&&c!==null&&!Array.isArray(c)&&Reflect.get(c,'role')==='anon';}catch{return false;}
+ try{const c=JSON.parse(decodeBase64Url(p[1] as string)) as unknown;return typeof c==='object'&&c!==null&&!Array.isArray(c)&&Reflect.get(c,'role')==='anon';}catch{return false;}
 }
 function validRows(v:unknown):v is Record<string,unknown>[] {return Array.isArray(v)&&v.length<=2048&&v.every(x=>typeof x==='object'&&x!==null&&!Array.isArray(x));}
 export function createSupabaseRuntime(config:SupabaseRuntimeConfig):Readonly<{dependencies:MemoryReadDependencies;loadMemory:MemoryReadDependencies['loadMemory']}>{
@@ -69,7 +69,7 @@ export function createSupabaseRuntime(config:SupabaseRuntimeConfig):Readonly<{de
   if(!validRows(rows))throw Error('invalid Supabase policy response');
   if(!rows.every(x=>x.space===space&&x.enabled===true&&typeof x.action==='string'&&x.action.length>0&&typeof x.resource_ref==='string'&&x.resource_ref.length>0&&Number.isSafeInteger(x.revision)&&typeof x.effect==='string'&&['ALLOW','HOLD','DENY'].includes(x.effect)&&typeof x.valid_from==='string'&&Number.isFinite(Date.parse(x.valid_from))&&Date.parse(x.valid_from)<=config.now()*1000&&(x.valid_to===null||(typeof x.valid_to==='string'&&Number.isFinite(Date.parse(x.valid_to))&&Date.parse(x.valid_to)>config.now()*1000))))throw Error('invalid Supabase policy row');
   const rules=rows.map(x=>({principal,space,command:x.action as string,resource:x.resource_ref as string,revision:x.revision as number,effect:x.effect as 'ALLOW'|'HOLD'|'DENY'}));
-  const permissionRevision=createHash('sha256').update(JSON.stringify(rules)).digest('hex');
+  const permissionRevision=await sha256(JSON.stringify(rules));
   return {principal,sessionId,space,active:true,permissionRevision,rules};
  };
  const dependencies:MemoryReadDependencies={
