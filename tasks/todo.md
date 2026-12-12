@@ -57,3 +57,10 @@ Local acceptance: RED 3 failures for missing route/UI; Thai RED 1 failure for ab
 - [ ] UI controls, strict build, focused RED/GREEN and regression, commit and CI. Browser acceptance separate.
 
 Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 7/7; regression 300/300, zero failures/skips. HTTP fixture only. CI/readback and M5 update pending. Browser and live correction/permissions/rollback remain open.
+
+## Latest verified increment — 2026-12-12
+- S2b implementation increment: added a separate `/api/project-run` path in the existing local server and existing chat selector. It requires trusted-host `planningAccess.executionEnabled === true`, uses `planAndRunAuthenticatedGoal`, and remains fail-closed unless the trusted host explicitly opts in. Current executor accepts pure `echo` only; all non-echo/live tools remain HOLD. This is not general autonomous execution.
+- Added HTTP tests for disabled-by-default behavior, rejection of the local fixture token before provider invocation, and a full authenticated plan → resource-policy check → existing orchestrator → VERIFIED echo result using test-only injected dependencies.
+- Candidate commit: `48433ee36a17cc9e83e0872e36041f08d1ac9a12`; prior implementation commit: `ac0650c843d7c370f1378b582ffd932e9d61d7b5`.
+- CI run 47: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48928565941 — Runtime job SUCCESS; 329 tests passed, 0 failed, 0 skipped; PostgreSQL job SUCCESS. These are CI fixture/integration tests, not live provider, live M5, or external GitHub runtime acceptance.
+- G0/S1 remain HUMAN_REQUIRED: no verified production runtime identity/session adapter, M5 backing schema/RLS contract, provider quota/cost ceiling, or trusted host config. No paid API call was made. S3 GitHub route has exact-commit authorization code and tests but no live Runtime credential receipt. O1 remains open.
