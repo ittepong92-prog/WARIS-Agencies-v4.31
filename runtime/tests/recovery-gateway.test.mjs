@@ -37,8 +37,9 @@ test('checkpoint rejects malformed storage data',async()=>{const p=memoryPort();
 test('filesystem readback survives adapter recreation (single process fixture)',async()=>{const dir=await mkdtemp(join(tmpdir(),'waris-p16-'));try{const file=join(dir,'state.json');const adapter=()=>({load:async()=>{try{return JSON.parse(await readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}},compareAndSet:async(_key,version,next)=>{const current=await adapter().load();if((current?.version??0)!==version)return false;await writeFile(file+'.tmp',JSON.stringify(next),{mode:0o600});await rename(file+'.tmp',file);return true;}});await runGoal(chain(),host({checkpoint:adapter()}));const r=await runGoal(chain(),host({checkpoint:adapter()}));assert.equal(r.recovered,2);assert.deepEqual(r.batches,[]);assert.deepEqual(JSON.parse(await readFile(file,'utf8')).done,['a','b']);}finally{await rm(dir,{recursive:true,force:true});}});
 
 test('orchestrator reconciles an interrupted pure task only after trusted verification',async()=>{
- const p=memoryPort(),g=goal([task()]);
- await assert.rejects(runGoal(g,host({checkpoint:p}),async()=>{throw Error('interrupt before execution');}));
+ const p=memoryPort(),g=goal([task()]);let writes=0;
+ const uncertain={load:p.load,compareAndSet:async(k,e,n)=>{if(++writes===2)throw Error('lost completion receipt');return p.compareAndSet(k,e,n);}};
+ await assert.rejects(runGoal(g,host({checkpoint:uncertain})),/checkpoint.*uncertain/);
  assert.deepEqual(p.row.pending,['a']);
  const {reconcilePendingGoal}=await import('../dist/orchestrator.js');
  let checked=0;
