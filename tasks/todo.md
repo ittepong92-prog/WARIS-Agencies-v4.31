@@ -120,3 +120,12 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 
 - Owner-only regression verification: CI run 48933393790 SUCCESS; Runtime 361/361 PASS, 0 failures; PostgreSQL job PASS. Run URL: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48933393790
 - The latest owner-mode code is committed on `feature/waris-v431-p1`; owner UUID remains intentionally unset because Supabase WARIS currently has zero Auth users. No live database changes, no model calls, and no live GitHub tool call were made.
+
+
+## Checkpoint recovery increment — 2026-12-12
+- Reproduced interrupted-journal restart failure: CI run 48936046090 failed with `checkpoint pending reconciliation` when reopening a journal whose batch was left pending after an uncertain write. This confirms the old behavior blocked explicit recovery.
+- Added `GoalJournal.reopenPending(port, goal, scope)` as a separate, explicit recovery entrypoint. Normal `GoalJournal.open()` continues to fail closed on pending state; no task is replayed automatically. The recovery entrypoint validates the original binding, task IDs and dependency closure, exposes the pending IDs, and permits caller-supplied verified completion through the existing CAS + readback `finish()` path.
+- Added regression test that persists a pending batch, recreates the journal, reopens through the explicit reconciliation entrypoint, completes only the pending task, and verifies durable readback.
+- Runtime CI run 48936198269: 363/363 pass, 0 fail, 0 skipped; PostgreSQL job SUCCESS. URL: https://github.com/ittepong92-prog/WARIS-Agencies-v4.31/actions/runs/48936198269
+- Commits: `beed37b` RED regression; `9755c20` explicit recovery API; `47f86f5` recovery regression test. Branch HEAD at verification: `47f86f561f0f5bdd126f1a84f8a2fe6ebb184b23`.
+- Scope limitation: this fixes journal-level restart/reconciliation for pure echo goals only. It does not prove durable production storage, external tool recovery, or full Orchestrator/UI end-to-end behavior. Caller must independently verify a pending task's outcome before passing its ID to `finish()`; uncertain external effects remain HOLD and must not be replayed.
