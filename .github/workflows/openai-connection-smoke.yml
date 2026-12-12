@@ -1,0 +1,25 @@
+name: OpenAI credential smoke
+on:
+  push:
+    branches: ['feature/waris-v431-p1']
+    paths: ['.github/workflows/openai-connection-smoke.yml']
+permissions: {}
+jobs:
+  credential-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify OpenAI authentication without inference
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SHA=$GITHUB_SHA RUN_ID=$GITHUB_RUN_ID"
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "SECRET_MISSING"
+            exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models)
+          echo "OPENAI_HTTP_STATUS=$status"
+          test "$status" = 200
