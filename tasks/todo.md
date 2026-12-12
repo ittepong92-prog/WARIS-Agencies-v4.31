@@ -1,10 +1,10 @@
 # Active checklist — Accelerated Outcome-Driven Development v1.0
 Runtime baseline: 540a53e2383c98d7e29cf6f648812c4d423a17e2. O1 is one real, authorized read-only request; historical checklist below remains intact and is not a second active queue. All R01–R31 remain in M5 with their original open statuses.
 
-- [ ] G0: verify actual authorized account/tenant, real provider credential reference, included quota/cost ceiling, permitted memory/tool read scopes and test environment. Evidence: scope and quota receipts; no secret values. Block live steps lacking proof. Dependencies: none.
+- [ ] G0: verify actual authorized account/tenant, real provider credential reference, permitted memory/tool read scopes and test environment. API cost ceiling/quota-cap verification is deferred; this is not blanket authorization for metered calls. Require explicit API-call authorization and valid credentials. Evidence: identity/scope/credential references; no secret values. Block live steps lacking those proofs. Dependencies: none.
 - [ ] S1a: use existing identity.ts/chrono.ts and restricted read adapter; validate server-derived scope, revision, validity, source, revocation and denied foreign account. Focused auth/read tests. Depends G0 for live read.
 - [ ] S1b: existing local.mjs/app.js UI displays actual authorized memory, provenance and limitation; real HTTP readback; no fixture substitution. Browser acceptance separate. Depends S1a.
-- [ ] S2a: existing ai-gateway.ts, goal-contract.ts/pm.ts and provider standard client: bounded actual model plan, typed allowlisted goal; reject invalid/ambiguous/overbudget output. Usage receipt and actual budget gate. Depends G0 + S1a contracts.
+- [ ] S2a: existing ai-gateway.ts, goal-contract.ts/pm.ts and provider standard client: bounded actual model plan, typed allowlisted goal; reject invalid/ambiguous output. Enforce request-count, output-token and timeout bounds; record usage when available. API cost ceiling is deferred, not a blocker. Depends G0 + S1a contracts.
 - [ ] S2b: wire real plan into existing orchestrator/identity and UI; validate permissions/dependencies; unsupported requests HOLD; no unapproved tool calls. Depends S1b/S2a.
 - [ ] S3a: existing nexus.ts/orchestrator.ts/identity.ts: authorized GitHub read of exact commit/ref, verify actual receipt and source, recheck scope before release; handle timeout, revoked session, invalid args, missing evidence. Depends S2b and G0 tool approval.
 - [ ] S3b: existing checkpoint.ts/authorized storage adapter where receipt persistence approved: atomic CAS plus exact readback, false-success and lost response tests; reconcile before retry, no external write replay. Depends S1a, S3a contract. If receipt persistence not authorized, report recovery limitation and keep O1 HOLD where durable acceptance required.
@@ -145,3 +145,9 @@ Local acceptance: RED 0/7, exit 1; strict compile and JS syntax exit 0; focused 
 - No DB rows/schema were changed. Since no active Auth session and no access mapping exist, live scoped memory read remains BLOCKED. Do not seed an access mapping or set `WARIS_OWNER_USER_ID` based only on user count; the intended owner identity must be explicitly verified through the approved sign-in flow and the user must establish a live session.
 - The prior checkpoint statements “Auth users=0”, “memory_access absent”, and “views absent” are stale and must not be repeated as current state. Preserve them as historical observations only.
 - G0 still lacks verified active owner session, mapping, runtime credential reference and account-level provider budget evidence. Live AI and GitHub calls remain disabled until their own credentials/scope are confirmed.
+
+
+## Owner scope update — API cost ceiling deferred (2026-12-12)
+- Owner instruction: remove API spend ceiling/quota-cap verification from the current critical path. Do not wait for a configured USD ceiling to continue implementation or offline verification.
+- This does not authorize unapproved metered calls. A real API call still requires explicit authorization for that call path and a valid trusted server credential. Preserve bounded request count, output tokens, timeout, and usage reporting; report cost as UNKNOWN if provider usage/pricing data is unavailable.
+- Continue S1 identity/memory and S3 GitHub work independently; do not re-open the cost-ceiling gate unless the owner asks.
