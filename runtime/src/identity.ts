@@ -117,3 +117,13 @@ export async function planAuthenticatedGoal(credential:string,space:string,input
   if(result.status==='PROPOSED'&&result.goal.tasks.some(t=>decideResource(t,final)!=='ALLOW'))return {status:'HOLD' as const,reason:'plan outside resource policy'};
   return result;
 }
+
+ // Explicit trusted-host execution entry point; the existing orchestrator rechecks resource permissions.
+export async function planAndRunAuthenticatedGoal(credential:string,space:string,input:string,d:IdentityDependencies,gateway:LivePlanningGateway,maxOutputTokens:number){
+  const plan=await planAuthenticatedGoal(credential,space,input,d,gateway,maxOutputTokens);
+  if(plan.status!=='PROPOSED')return plan;
+  // Until live tool approval and recovery are integrated, only pure echo is executable here.
+  if(plan.goal.tasks.some(t=>t.command!=='echo'))return {status:'HOLD' as const,reason:'live tool execution not enabled'};
+  const execution=await runAuthenticatedGoal(credential,plan.goal,d);
+  return {status:'EXECUTED' as const,receipt:plan.receipt,execution};
+}
