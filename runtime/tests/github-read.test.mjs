@@ -37,3 +37,11 @@ test('propagates caller cancellation and sanitizes transport errors',async()=>{
  controller.abort();
  await assert.rejects(read(sha,controller.signal),/invalid commit request/);
 });
+
+test('rejects an oversized streaming response before buffering the full body',async()=>{
+ let cancelled=false;
+ const body=new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('x'.repeat(300)));},cancel(){cancelled=true;}});
+ const read=createGitHubCommitReader('owner/repo','secret',async()=>new Response(body),{maxResponseBytes:256});
+ await assert.rejects(read(sha,new AbortController().signal),/GitHub read unavailable/);
+ assert.equal(cancelled,true);
+});
