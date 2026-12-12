@@ -36,3 +36,11 @@ test('project planning rejects fixture token before provider invocation',async()
  let calls=0;const s=await createLocalServer({planningAccess:{space:'s',dependencies:{verify:async()=>{calls++;return null}},gateway:{},maxOutputTokens:64}});
  try{const r=await fetch(s.url+'/api/project-plan',{method:'POST',headers:{authorization:'Bearer '+s.token,'content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-plan',message:'hello'})});assert.equal(r.status,401);assert.equal(calls,0);}finally{await s.close();}
 });
+
+test('project execution fails closed unless trusted host explicitly enables it',()=>withServer(async s=>{
+ const r=await fetch(s.url+'/api/project-run',{method:'POST',headers:{authorization:'Bearer project','content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-run',message:'echo hello'})});assert.equal(r.status,503);
+}));
+test('project execution rejects local fixture token before provider invocation',async()=>{
+ let calls=0;const s=await createLocalServer({planningAccess:{executionEnabled:true,space:'s',dependencies:{verify:async()=>{calls++;return null}},gateway:{},maxOutputTokens:64}});
+ try{const r=await fetch(s.url+'/api/project-run',{method:'POST',headers:{authorization:'Bearer '+s.token,'content-type':'application/json',origin:s.url},body:JSON.stringify({mode:'project-run',message:'hello'})});assert.equal(r.status,401);assert.equal(calls,0);}finally{await s.close();}
+});

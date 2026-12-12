@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes, timingSafeEqual, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {runAuthenticatedGoal,readAuthenticatedMemory,planAuthenticatedGoal,readAuthenticatedGitHubCommit} from '../dist/identity.js';
+import {runAuthenticatedGoal,readAuthenticatedMemory,planAuthenticatedGoal,planAndRunAuthenticatedGoal,readAuthenticatedGitHubCommit} from '../dist/identity.js';
 import {assessEvidence} from '../dist/answer-evidence.js';
 import {proposeLocalIntent} from '../dist/pm.js';
 import {hashText,KnowledgeIndex,candidateBinding,correctionBinding} from '../dist/knowledge.js';
@@ -29,7 +29,7 @@ export async function createLocalServer({port=0,memoryAccess=null,planningAccess
     try{
       if(req.headers.host!==new URL(url).host){reply(res,403,{error:'invalid host'});return;}
       if(req.method==='GET'&&staticFiles.has(req.url)){const f=staticFiles.get(req.url);reply(res,200,f.body,f.type);return;}
-      if(!['/api/chat','/api/project-memory','/api/project-plan','/api/project-github'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
+      if(!['/api/chat','/api/project-memory','/api/project-plan','/api/project-run','/api/project-github'].includes(req.url)||req.method!=='POST'){reply(res,404,{error:'not found'});return;}
       if(req.headers.origin!==url){reply(res,403,{error:'origin denied'});return;}
       if(req.url==='/api/chat'&&(!equal(req.headers.authorization,'Bearer '+token)||Math.floor(Date.now()/1000)>=expires)){reply(res,401,{error:'authentication required'});return;}
       if(req.headers['content-type']!=='application/json'){reply(res,415,{error:'JSON required'});return;}
@@ -54,6 +54,14 @@ export async function createLocalServer({port=0,memoryAccess=null,planningAccess
           if(!v||typeof v!=='object'||Object.keys(v).length!==2||v.mode!=='project-plan'||typeof v.message!=='string'||!v.message.trim()||v.message.length>1024){reply(res,400,{error:'invalid planning request'});return;}
           try{const plan=await planAuthenticatedGoal(auth.slice(7),planningAccess.space,v.message,planningAccess.dependencies,planningAccess.gateway,planningAccess.maxOutputTokens);reply(res,200,{mode:'PROJECT_PLAN',...plan,mayExecute:false});}
           catch{reply(res,403,{error:'project planning unavailable'});}return;
+        }
+        if(req.url==='/api/project-run'){
+          if(!planningAccess||planningAccess.executionEnabled!==true){reply(res,503,{error:'project execution not enabled'});return;}
+          const auth=req.headers.authorization;
+          if(typeof auth!=='string'||!auth.startsWith('Bearer ')||equal(auth,'Bearer '+token)){reply(res,401,{error:'project credential required'});return;}
+          if(!v||typeof v!=='object'||Object.keys(v).length!==2||v.mode!=='project-run'||typeof v.message!=='string'||!v.message.trim()||v.message.length>1024){reply(res,400,{error:'invalid execution request'});return;}
+          try{const result=await planAndRunAuthenticatedGoal(auth.slice(7),planningAccess.space,v.message,planningAccess.dependencies,planningAccess.gateway,planningAccess.maxOutputTokens);reply(res,200,{mode:'PROJECT_RUN',...result,mayExecute:result.status==='EXECUTED'});}
+          catch{reply(res,403,{error:'project execution unavailable'});}return;
         }
         if(req.url==='/api/project-memory'){
           if(!memoryAccess){reply(res,503,{error:'project memory not configured'});return;}
