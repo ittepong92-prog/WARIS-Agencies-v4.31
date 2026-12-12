@@ -17,3 +17,31 @@ The existing `runtime/server/index.html`, `style.css`, and `app.js` now provide 
 The default local server without `OPENAI_API_KEY` returns HTTP 503 to AI-chat requests. The server listens to `127.0.0.1` only, so an iPhone cannot access it directly from another device without an independently reviewed secure deployment. A green standalone chat test is not proof of live mobile, authenticated multi-user, or O1 acceptance.
 
 **Evidence:** `.github/workflows/waris-studio-chat-acceptance.yml` independently checks browser/server syntax and provider/UI contracts. The full CHRONO workflow still has separate Memory/PostgreSQL build issues; do not label O1 complete until they are repaired and independently verified.
+
+
+## WARIS project adapters — fail-closed server wiring
+
+The local server now calls `createProjectRuntime(process.env)` and passes the returned adapters into the existing `createLocalServer`. Construction makes no network calls. Missing or incomplete settings leave the relevant adapter disabled; the browser cannot provide or override these settings.
+
+Required server-only settings for the existing WARIS Supabase project:
+- `WARIS_SUPABASE_URL`
+- `WARIS_SUPABASE_PUBLISHABLE_KEY` (publishable/anon key only; never a service-role key)
+- `WARIS_PROJECT_SPACE=WARIS-Agencies-v4.31`
+
+Optional read-only GitHub adapter:
+- `WARIS_GITHUB_REPOSITORY=ittepong92-prog/WARIS-Agencies-v4.31`
+- `WARIS_GITHUB_READ_TOKEN` with the minimum repository Contents/Metadata read permissions required by the GitHub API. No write token is accepted by this adapter's code path.
+
+Optional model planning adapter requires all of:
+- `WARIS_OPENAI_API_KEY`
+- `WARIS_OPENAI_MODEL`
+- `WARIS_OPENAI_COST_APPROVED=true` (explicit server-operator approval)
+- `WARIS_OPENAI_BUDGET_USD` and `WARIS_OPENAI_MAX_CALL_USD`
+- `WARIS_OPENAI_INPUT_USD_PER_MILLION` and `WARIS_OPENAI_OUTPUT_USD_PER_MILLION` matching the selected model's current standard pricing
+- `WARIS_OPENAI_MAX_CALLS` and `WARIS_OPENAI_MAX_OUTPUT_TOKENS`
+
+Before each planning inference, the adapter calls the OpenAI Responses input-token counting endpoint, estimates the worst-case input plus maximum output cost, and reserves against both per-call and in-process budgets. Failed or uncertain reservations deny the model call. Reservations are not refunded after a failed inference. The process-local budget resets when the server restarts; it is not an account-level billing cap. Keep planning disabled unless the provider account's own usage limit is independently configured and verified. Token counting is documented as free and does not consume normal inference quota: https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens . Pricing must be checked against https://developers.openai.com/api/docs/pricing for the chosen model.
+
+Project execution remains hard-disabled (`executionEnabled: false`). The adapters only enable the existing authenticated memory read, bounded plan proposal and exact-commit GitHub read routes; they do not enable arbitrary writes or autonomous approvals.
+
+**Live database blocker:** the connected Supabase project `WARIS` is healthy and contains 23 memory revisions (5 M5 rows), but its installed migration ledger currently contains only the CHRONO foundation and P0 functions. The `memory_access` table, public read views and session RPC from migrations 03/04 are absent. The adapter therefore fails closed for live project-memory reads until the environment is confirmed as non-production and those reviewed migrations are applied. Do not apply them to `sasja-production` or any production database.
