@@ -20,7 +20,7 @@ test('aborts a stalled GitHub response body after the configured deadline',async
  let observedSignal;
  const read=createGitHubCommitReader('owner/repo','secret',async(_url,init)=>{
   observedSignal=init.signal;
-  return {ok:true,body:{getReader:()=>({read:()=>new Promise(()=>{}),cancel:async()=>{}})}};
+  return new Response(new ReadableStream({pull(){return new Promise(()=>{});}}));
  },{timeoutMs:10});
  await assert.rejects(read(sha,new AbortController().signal),/GitHub read timeout/);
  assert.equal(observedSignal.aborted,true);
