@@ -54,3 +54,19 @@ test('live model only accepts strictly bounded request body',async()=>{
   assert.equal(calls,0);
  }finally{await s.close();}
 });
+
+test('provider timeout remains active while reading the response body',async()=>{
+ const {createLocalAIChat}=await import('../server/live-ai.mjs');
+ const adapter=createLocalAIChat('test-provider-key-1234567890',async(_url,options)=>({
+  ok:true,
+  json:()=>new Promise((resolve,reject)=>{
+   if(options.signal.aborted){reject(options.signal.reason);return;}
+   options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});
+  })
+ }),{timeoutMs:20});
+ const outcome=await Promise.race([
+  adapter.reply([{role:'user',content:'hello'}]).then(()=> 'resolved',error=>'rejected:'+error.name),
+  new Promise(resolve=>setTimeout(()=>resolve('deadline'),200))
+ ]);
+ assert.equal(outcome,'rejected:AbortError');
+});
