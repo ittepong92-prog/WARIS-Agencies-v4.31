@@ -35,3 +35,15 @@ test('ambiguous completion leaves pending checkpoint and next run holds',async()
 test('checkpoint rejects corrupted dependency closure',async()=>{const p=memoryPort();await runGoal(chain(),host({checkpoint:p}));p.row={...p.row,done:['b']};await assert.rejects(runGoal(chain(),host({checkpoint:p})),/checkpoint.*dependency/);});
 test('checkpoint rejects malformed storage data',async()=>{const p=memoryPort();p.row={version:1,binding:'x',done:'a',pending:[]};await assert.rejects(runGoal(chain(),host({checkpoint:p})),/checkpoint/);});
 test('filesystem readback survives adapter recreation (single process fixture)',async()=>{const dir=await mkdtemp(join(tmpdir(),'waris-p16-'));try{const file=join(dir,'state.json');const adapter=()=>({load:async()=>{try{return JSON.parse(await readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}},compareAndSet:async(_key,version,next)=>{const current=await adapter().load();if((current?.version??0)!==version)return false;await writeFile(file+'.tmp',JSON.stringify(next),{mode:0o600});await rename(file+'.tmp',file);return true;}});await runGoal(chain(),host({checkpoint:adapter()}));const r=await runGoal(chain(),host({checkpoint:adapter()}));assert.equal(r.recovered,2);assert.deepEqual(r.batches,[]);assert.deepEqual(JSON.parse(await readFile(file,'utf8')).done,['a','b']);}finally{await rm(dir,{recursive:true,force:true});}});
+
+test('orchestrator reconciles an interrupted pure task only after trusted verification',async()=>{
+ const p=memoryPort(),g=goal([task()]);
+ await assert.rejects(runGoal(g,host({checkpoint:p}),async()=>{throw Error('interrupt before execution');}));
+ assert.deepEqual(p.row.pending,['a']);
+ const {reconcilePendingGoal}=await import('../dist/orchestrator.js');
+ let checked=0;
+ const result=await reconcilePendingGoal(g,host({checkpoint:p}),async pending=>{
+  checked++;assert.deepEqual(pending.map(t=>t.id),['a']);return new Set(['a']);
+ });
+ assert.deepEqual(result.done,['a']);assert.equal(checked,1);assert.deepEqual(p.row.pending,[]);
+});
