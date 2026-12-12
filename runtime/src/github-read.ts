@@ -5,6 +5,8 @@ const DEFAULT_TIMEOUT_MS=5000,MAX_TIMEOUT_MS=30000,DEFAULT_MAX_RESPONSE_BYTES=65
 async function readBoundedBody(response:Response,maxBytes:number,signal:AbortSignal):Promise<string>{
  if(!response.body)throw Error('GitHub read unavailable');
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+ const onAbort=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',onAbort,{once:true});
  try{
   for(;;){
    const part=await reader.read();
@@ -15,6 +17,7 @@ async function readBoundedBody(response:Response,maxBytes:number,signal:AbortSig
    chunks.push(part.value);
   }
  }catch(error){try{await reader.cancel();}catch{}throw error;}
+ finally{signal.removeEventListener('abort',onAbort);}
  const bytes=new Uint8Array(total);let offset=0;
  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
