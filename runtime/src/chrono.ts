@@ -62,3 +62,20 @@ export class ScopedSkillReader {
     return validReceipt(receipt,this.clock())?Object.freeze(receipt):null;
   }
 }
+
+ 
+// Trusted storage port only: the host must authorize each operation and implement atomic CAS.
+export type CheckpointRecord=Readonly<{space:string;principal:string;permissionRevision:string;id:string;revision:number;slot:'M5'|'M6';text:string}>;
+export type CheckpointPort=Readonly<{compareAndAppend:(record:CheckpointRecord,expectedRevision:number)=>Promise<boolean>;readExact:(record:CheckpointRecord)=>Promise<unknown>}>;
+export async function persistCheckpoint(record:CheckpointRecord,expectedRevision:number,port:CheckpointPort):Promise<Readonly<{status:'VERIFIED'|'HOLD'}>>{
+  const hold={status:'HOLD'} as const;
+  if(!plainDataRecord(record)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!Number.isSafeInteger(record.revision)||record.revision!==expectedRevision+1||!['M5','M6'].includes(record.slot)||typeof record.text!=='string'||!record.text.trim()||record.text.length>65536)return hold;
+  if([record.space,record.principal,record.permissionRevision,record.id].some(v=>typeof v!=='string'||!v||v.length>128))return hold;
+  const snapshot=Object.freeze({space:record.space,principal:record.principal,permissionRevision:record.permissionRevision,id:record.id,revision:record.revision,slot:record.slot,text:record.text});
+  try{await port.compareAndAppend(snapshot,expectedRevision);}catch{/* uncertain outcome: reconcile, never replay */}
+  try{
+    const actual=await port.readExact(snapshot);
+    if(!plainDataRecord(actual)||!Object.entries(snapshot).every(([k,v])=>actual[k]===v))return hold;
+    return {status:'VERIFIED'};
+  }catch{return hold;}
+}
