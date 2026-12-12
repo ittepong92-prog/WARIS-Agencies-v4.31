@@ -17,17 +17,31 @@ export function createProjectRuntime(env=process.env,transport=fetch){
  const supabaseUrl=env.WARIS_SUPABASE_URL;
  const publishableKey=env.WARIS_SUPABASE_PUBLISHABLE_KEY;
  const space=env.WARIS_PROJECT_SPACE;
- const supabaseReady=typeof supabaseUrl==='string'&&typeof publishableKey==='string'&&typeof space==='string'&&space.length>0&&space.length<=128;
+ const ownerUserId=env.WARIS_OWNER_USER_ID;
+ const ownerIdValid=typeof ownerUserId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerUserId);
+ const supabaseReady=typeof supabaseUrl==='string'&&typeof publishableKey==='string'&&typeof space==='string'&&space.length>0&&space.length<=128&&ownerIdValid;
  let runtime=null;
  if(supabaseReady){
   runtime=createSupabaseRuntime({url:supabaseUrl,publishableKey,transport,now:()=>Math.floor(Date.now()/1000),skills:[],capacity:1,aiBudget:0});
  }
- const memoryAccess=runtime?Object.freeze({space,dependencies:runtime.dependencies}):null;
+ const ownerDependencies=runtime?Object.freeze({
+  ...runtime.dependencies,
+  verify:async credential=>{
+   const claims=await runtime.dependencies.verify(credential);
+   if(!claims||typeof claims!=='object'||claims.sub!==ownerUserId)throw Error('owner identity required');
+   return claims;
+  },
+  readSession:async(principal,sessionId,requestedSpace)=>{
+   if(principal!==ownerUserId||requestedSpace!==space)throw Error('owner scope required');
+   return runtime.dependencies.readSession(principal,sessionId,requestedSpace);
+  }
+ }):null;
+ const memoryAccess=ownerDependencies?Object.freeze({space,ownerUserId,dependencies:ownerDependencies}):null;
 
  const repository=env.WARIS_GITHUB_REPOSITORY;
  const githubToken=env.WARIS_GITHUB_READ_TOKEN;
  const githubAccess=runtime&&repository==='ittepong92-prog/WARIS-Agencies-v4.31'&&secret(githubToken)
-  ?Object.freeze({space,dependencies:runtime.dependencies,read:createGitHubCommitReader(repository,githubToken,transport)})
+  ?Object.freeze({space,ownerUserId,dependencies:ownerDependencies,read:createGitHubCommitReader(repository,githubToken,transport)})
   :null;
 
  const apiKey=env.WARIS_OPENAI_API_KEY;
@@ -61,14 +75,14 @@ export function createProjectRuntime(env=process.env,transport=fetch){
    return true;
   };
   gateway=new LivePlanningGateway(provider,reserve,model);
-  planningAccess=Object.freeze({space,dependencies:runtime.dependencies,gateway,maxOutputTokens,executionEnabled:false});
+  planningAccess=Object.freeze({space,ownerUserId,dependencies:ownerDependencies,gateway,maxOutputTokens,executionEnabled:false});
  }
  return Object.freeze({
   memoryAccess,
   planningAccess,
   githubAccess,
   status:Object.freeze({
-   supabase:memoryAccess?'CONFIGURED':'DISABLED',
+   supabase:memoryAccess?'OWNER_SCOPED':'DISABLED',
    github:githubAccess?'CONFIGURED':'DISABLED',
    planning:planningAccess?'CONFIGURED_COST_GATED':'DISABLED',
    execution:'DISABLED',
