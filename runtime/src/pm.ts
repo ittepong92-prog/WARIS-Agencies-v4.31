@@ -56,3 +56,13 @@ export function planIntent(request:unknown,scope:PlanScope,templates:readonly un
   validateGraph(tasks);
   return Object.freeze({kind:'KNOWN',status:'PROPOSED',source:m.id+'@'+m.revision,tasks});
 }
+
+export type LocalIntentProposal=Readonly<{status:'PROPOSED';mode:'echo'|'search';message:string;requiresConfirmation:true}|{status:'CLARIFY';question:string}>;
+// This is suggestion-only, not a general natural-language parser or authorization decision.
+export function proposeLocalIntent(input:unknown):LocalIntentProposal{
+  const clarify=():LocalIntentProposal=>({status:'CLARIFY',question:'ตอนนี้ทดลองได้เฉพาะค้นหลักฐานหรือสะท้อนข้อความ โปรดเลือกงานที่ต้องการและระบุข้อความ'});
+  if(typeof input!=='string'||input.length>1024||!input.trim())return clarify();
+  const m=/^(ค้นหา|ค้น|search|สะท้อน|echo)(?:\s*[:：]\s*|\s+)([\s\S]+)$/iu.exec(input.trim());
+  if(!m||!m[2]?.trim())return clarify();
+  return Object.freeze({status:'PROPOSED',mode:/^(ค้นหา|ค้น|search)$/iu.test(m[1]!)?'search':'echo',message:m[2].trim(),requiresConfirmation:true});
+}

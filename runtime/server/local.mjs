@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {runAuthenticatedGoal} from '../dist/identity.js';
 import {assessEvidence} from '../dist/answer-evidence.js';
+import {proposeLocalIntent} from '../dist/pm.js';
 import {hashText} from '../dist/knowledge.js';
 const MAX_BYTES=8192;
 const principal='local-fixture',space='local-demo',sessionId='local-session';
@@ -11,7 +12,7 @@ const headers={'cache-control':'no-store','x-content-type-options':'nosniff','re
 function reply(res,status,body,type='application/json; charset=utf-8'){res.writeHead(status,{...headers,'content-type':type});res.end(type.startsWith('application/json')?JSON.stringify(body):body);}
 function equal(a,b){if(typeof a!=='string')return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);}
 async function readBody(req){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size<=MAX_BYTES)chunks.push(c);}return size>MAX_BYTES?null:Buffer.concat(chunks).toString('utf8');}
-function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
+function valid(v){return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'mode')&&Object.hasOwn(v,'message')&&['echo','search','guide'].includes(v.mode)&&typeof v.message==='string'&&v.message.trim().length>0&&v.message.length<=1024;}
 async function fixtureRows(){const text='Checkpoint preserves verified state. Recovery checks the current revision before replay.';return [{id:'checkpoint-demo',space,collection:'demo',revision:1,text,sha256:await hashText(text),sourceUri:'https://example.com/fixture',validFrom:0,validTo:null,expiresAt:null,status:'VERIFIED',evidenceState:'SUPPORTED',readers:[principal]}];}
 export async function createLocalServer({port=0}={}){
   const token=randomBytes(32).toString('base64url');const expires=Math.floor(Date.now()/1000)+3600;
@@ -32,6 +33,7 @@ export async function createLocalServer({port=0}={}){
         const raw=await readBody(req);if(raw===null){reply(res,413,{error:'payload too large'});return;}
         let v;try{v=JSON.parse(raw);}catch{reply(res,400,{error:'invalid JSON'});return;}
         if(!valid(v)){reply(res,400,{error:'invalid request'});return;}
+        if(v.mode==='guide'){reply(res,200,{environment:'OFFLINE',...proposeLocalIntent(v.message)});return;}
         const command=v.mode==='echo'?'echo':'knowledge.search';const id=randomUUID();
         const rules=[{principal,space,command,resource:command==='echo'?'task:'+id:'knowledge:demo',revision:1,effect:'ALLOW'}];
         const d={verify:async c=>equal(c,token)?{iss:'local',aud:'waris-demo',sub:principal,sid:sessionId,exp:expires}:null,readSession:async(p,s,t)=>p===principal&&s===sessionId&&t===space?{principal,space,sessionId,active:true,permissionRevision:'local1',rules}:null,issuer:'local',audience:'waris-demo',now:()=>Math.floor(Date.now()/1000),skills:[],capacity:1,aiBudget:0,knowledge};
