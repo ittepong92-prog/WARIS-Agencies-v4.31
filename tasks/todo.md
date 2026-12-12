@@ -1,3 +1,22 @@
+# Active checklist — Accelerated Outcome-Driven Development v1.0
+Runtime baseline: 540a53e2383c98d7e29cf6f648812c4d423a17e2. O1 is one real, authorized read-only request; historical checklist below remains intact and is not a second active queue. All R01–R31 remain in M5 with their original open statuses.
+
+- [ ] G0: verify actual authorized account/tenant, real provider credential reference, included quota/cost ceiling, permitted memory/tool read scopes and test environment. Evidence: scope and quota receipts; no secret values. Block live steps lacking proof. Dependencies: none.
+- [ ] S1a: use existing identity.ts/chrono.ts and restricted read adapter; validate server-derived scope, revision, validity, source, revocation and denied foreign account. Focused auth/read tests. Depends G0 for live read.
+- [ ] S1b: existing local.mjs/app.js UI displays actual authorized memory, provenance and limitation; real HTTP readback; no fixture substitution. Browser acceptance separate. Depends S1a.
+- [ ] S2a: existing ai-gateway.ts, goal-contract.ts/pm.ts and provider standard client: bounded actual model plan, typed allowlisted goal; reject invalid/ambiguous/overbudget output. Usage receipt and actual budget gate. Depends G0 + S1a contracts.
+- [ ] S2b: wire real plan into existing orchestrator/identity and UI; validate permissions/dependencies; unsupported requests HOLD; no unapproved tool calls. Depends S1b/S2a.
+- [ ] S3a: existing nexus.ts/orchestrator.ts/identity.ts: authorized GitHub read of exact commit/ref, verify actual receipt and source, recheck scope before release; handle timeout, revoked session, invalid args, missing evidence. Depends S2b and G0 tool approval.
+- [ ] S3b: existing checkpoint.ts/authorized storage adapter where receipt persistence approved: atomic CAS plus exact readback, false-success and lost response tests; reconcile before retry, no external write replay. Depends S1a, S3a contract. If receipt persistence not authorized, report recovery limitation and keep O1 HOLD where durable acceptance required.
+- [ ] O1: user sends one natural-language command after setup; real model -> plan -> scoped durable memory read -> genuine tool -> verified cited result in existing UI. Independent expected result; authorized browser/mobile/accessibility checks; all hard gates; final full regression, immutable source/run receipts, comparative measurements when available. Depends S1–S3. No production release implied.
+- [ ] Deferred work retains original M5 status and unlock criteria; only resume noncritical work after O1 or if needed for a specific blocker. R05/R29/R31 remain explicitly held pending requirements/approval.
+
+Verification commands for code increments: tsc -p tsconfig.json from runtime, node --test tests/<affected>.test.mjs; full node --test tests/*.test.mjs and isolated SQL workflow for final candidate as applicable. Documentation-only change does not certify runtime or require repeating unchanged runtime tests. No completed outcome asserted by this checklist.
+
+---
+
+# Historical checklist (preserved; see M5 for current status)
+
 # P1.13 increment 1
 - [x] R11: fixed capability risk classification, unknown denied/HOLD (depends baseline; src/aegis.ts + tests/action-approval.test.mjs; small). Verify unknown and known risks.
 - [x] R12–13: trusted scope, consent, exact digest and approval expiry/consumption preflight (depends R11; same files; medium). Verify wrong account/session, revoked/expired, changed arguments, missing/consumed receipt and no side effects.
