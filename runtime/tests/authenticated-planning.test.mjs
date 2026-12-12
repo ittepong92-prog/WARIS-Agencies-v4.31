@@ -24,3 +24,14 @@ test('revoked session withholds plan',async()=>{
 test('wrong resource cannot be proposed',async()=>{
  const result=await planAuthenticatedGoal('token','s','hello',deps({readSession:async()=>({...session,rules:[{...rule,resource:'task:b'}]})}),gateway(),64);assert.equal(result.status,'HOLD');
 });
+
+test('authorized planning executes through existing orchestrator',async()=>{
+ const {planAndRunAuthenticatedGoal}=await import('../dist/identity.js');
+ const result=await planAndRunAuthenticatedGoal('token','s','hello',deps(),gateway(),64);
+ assert.equal(result.status,'EXECUTED');assert.equal(result.receipt.requestId,'r');assert.equal(result.execution.tasks[0].state,'VERIFIED');assert.equal(result.execution.tasks[0].output,'hello');
+});
+test('held plan never executes',async()=>{
+ const {planAndRunAuthenticatedGoal}=await import('../dist/identity.js');
+ const result=await planAndRunAuthenticatedGoal('token','s','hello',deps({readSession:async()=>({...session,rules:[]})}),gateway(),64);
+ assert.equal(result.status,'HOLD');assert.equal(result.execution,undefined);
+});
